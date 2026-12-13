@@ -9,3 +9,4 @@ Append decisions below in Pacific time.
 - 2026-12-13 12:17 PST — Stock bitsandbytes skips Qwen4 experts and n-gram embeddings (~98 GiB BF16 combined). First H100 candidate is Qwen4-35B-A3B-FP8 with attention LoRA. Untested.
 - 2026-12-13 12:56 PST — H100 SXM 80 GB attempt 1 ended during download. Launcher missed ssh.ip/port and hit 10 min timeout. Pod deletion verified, ~$0.74 GPU. Local token/mask and tiny CPU optimizer checks passed.
 - 2026-12-13 13:08 PST — PASS Qwen4-35B-A3B-FP8 on 1× H100 SXM 80 GB. One 1,024-token ORPO pair, loss 1.46922, LoRA Δmax 2e-6, 62.56/63.44 GiB allocated/reserved peaks, 165.58 s cold. Retry Pod deleted. ~$1.44 GPU total across both attempts. Next measure warm steps before projecting cost.
+- 2026-12-13 13:13 PST — Simplified smoke.py and README. Pinned dataset row 18928 matches the seeded pair. Token IDs, masks, trainer defaults and tiny CPU update passed locally. GPU result is from 0d3d9ac.

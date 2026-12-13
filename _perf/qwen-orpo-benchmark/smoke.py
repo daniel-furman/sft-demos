@@ -18,9 +18,8 @@ def smoke_pair(tokenizer):
         "mlabonne/orpo-dpo-mix-40k", split="train",
         revision="0f72511202b8f093e9be60e1683d84b046062e36",
     )
-    train = data.shuffle(seed=42).select(range(1500)).train_test_split(test_size=0.01, seed=42)["train"]
-    # Both responses fill the context, exercising the largest batch at microbatch 1.
-    pair = train[345]
+    # Row 345 of the original seeded training split. Both branches fill 1,024 tokens.
+    pair = data[18928]
     history = pair["chosen"][:-1]
     if history != pair["rejected"][:-1]:
         raise ValueError("Mismatched preference prompts")
@@ -47,10 +46,11 @@ def smoke_pair(tokenizer):
 def check_tokens(row, prefix, expected):
     if not 0 < len(prefix) <= 512 or expected["chosen"] == expected["rejected"]:
         raise ValueError("Invalid prompt length or identical completions")
+    masked_prompt = [-100] * len(prefix)
     for side, ids in expected.items():
         if len(ids) != MAX_LENGTH or row[f"{side}_input_ids"] != ids:
             raise ValueError(f"TRL changed the reference {side} token IDs")
-        if row[f"{side}_labels"] != [-100] * len(prefix) + ids[len(prefix):]:
+        if row[f"{side}_labels"] != masked_prompt + ids[len(prefix):]:
             raise ValueError(f"Invalid {side} preference mask")
 
 
@@ -59,15 +59,15 @@ def make_trainer(model, tokenizer, data):
         model=model, processing_class=tokenizer, train_dataset=data,
         peft_config=LoraConfig(
             task_type="CAUSAL_LM", r=16, lora_alpha=32, lora_dropout=0.05,
-            target_modules=r".*\.layers\.\d+\.(self_attn\.(q|k|v|o)_proj|linear_attn\.(in_proj_qkv|out_proj))",
+            target_modules=r".*\.layers\.\d+\.(self_attn\.[qkvo]_proj|linear_attn\.(in_proj_qkv|out_proj))",
         ),
         args=ORPOConfig(
             output_dir="outputs", max_steps=1, per_device_train_batch_size=1,
-            gradient_accumulation_steps=1, learning_rate=2e-6, warmup_steps=0,
+            learning_rate=2e-6,
             max_length=MAX_LENGTH, beta=0.1, disable_dropout=False,
             bf16=True, activation_checkpointing=True, optim="adamw_torch",
             remove_unused_columns=False, logging_nan_inf_filter=False,
-            save_strategy="no", eval_strategy="no", report_to="none",
+            save_strategy="no", report_to="none",
         ),
     )
 

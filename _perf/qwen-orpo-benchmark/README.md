@@ -1,53 +1,47 @@
 # Qwen4 ORPO on one RunPod GPU
 
-This smoke test checks whether one GPU can update LoRA adapters on
+One H100 SXM 80 GB completed a full-length ORPO update on
 [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-without CPU or disk offload. It runs one optimizer step and saves no weights.
+without CPU or disk offload. The smoke test trains attention LoRA adapters
+for one step and saves no weights.
 
-## Run
+## Reproduce the test
 
-Use one H100 SXM 80 GB or B300 with Python 3.12, uv and a CUDA driver
-compatible with the pinned PyTorch wheel. Allow 180 GB of local disk for
-the environment, caches and checkpoint. Run from this directory.
+Use one GPU, 180 GB of local disk, Python 3.12 and uv. We tested
+`runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` with driver 595.112.07.
+The virtual environment installs PyTorch 2.15.0+cu132. TRL installed
+Datasets 5.2.0 and Accelerate 1.16.0 during the test.
+
+From the repository root, run the following commands. The script executes
+[pinned Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8)
+and downloads about 60 GB of weights.
 
 ```bash
+cd _perf/qwen-orpo-benchmark
 uv venv --python 3.12
 uv pip install -r requirements.txt
 .venv/bin/python -u smoke.py
 ```
 
-The first run downloads about 60 GB of weights. It executes the
-[Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8)
-at a pinned revision. The native FP8 checkpoint keeps the routed experts
-and n-gram embeddings compressed. The optimizer uses PyTorch AdamW.
+Both responses in the fixed [ORPO-DPO-Mix](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
+pair fill 1,024 tokens including the shared 204-token prompt. The script
+checks token IDs and preference masks, then verifies finite loss and a
+finite, nonzero update to the first LoRA B matrix. Save the output before
+terminating the Pod and deleting any separate storage.
 
-## What to check
+## H100 SXM results · December 13, 2026
 
-The script selects a fixed pair from [ORPO-DPO-Mix](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k).
-Both branches fill 1,024 tokens including the shared 204-token prompt.
-It checks TRL's token IDs and preference masks against Qwen's tokenizer.
+| Measurement | Result |
+|---|---:|
+| Loss | 1.46922 |
+| Maximum change in first LoRA B matrix | 2e-6 |
+| PyTorch memory allocated after loading | 55.18 GiB |
+| Peak allocated / reserved during training | 62.56 / 63.44 GiB |
+| Cold training call, including kernel compilation | 165.58 s |
 
-A pass requires one completed step, finite loss and a nonzero finite
-update to an early LoRA adapter. Record the GPU, loss, update magnitude,
-training seconds and peak allocated and reserved GiB. The first step
-includes initialization and kernel compilation. Use a longer run for
-throughput comparisons.
+PyTorch memory figures exclude allocations outside PyTorch. Use warmed-up
+steps for throughput comparisons. The B300 run is pending.
 
-Save the terminal output before terminating the temporary Pod. Delete
-any separate storage you created once the results are safe.
-
-## H100 smoke result · December 13, 2026
-
-One H100 SXM 80 GB completed the update with loss 1.46922 and a maximum
-change of 2e-6 in the first LoRA B matrix. PyTorch allocated 55.18 GiB
-after loading and peaked at 62.56 GiB allocated and 63.44 GiB reserved.
-These figures exclude memory managed outside PyTorch.
-
-The cold training call took 165.58 seconds. The successful Pod session
-lasted about 575 seconds including setup and teardown, or approximately
-$0.70 of GPU time at $4.39/hour, excluding storage. An earlier interrupted
-setup added about $0.74. RunPod provided the compute credits.
-
-Tested on `runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404` with driver
-595.112.07. The isolated environment installed PyTorch 2.15.0+cu132.
-TRL pulled in Datasets 5.2.0 and Accelerate 1.16.0 automatically.
+RunPod provided compute credits. At $4.39/hour, the successful 575-second
+session cost about $0.70 in GPU time including setup and teardown.
+An interrupted setup added about $0.74. Both estimates exclude storage.
