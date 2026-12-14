@@ -9,9 +9,8 @@ import torch
 from datasets import Dataset
 from transformers import set_seed
 
-from benchmark import FULL_PAIRS, pair_length
-from history import MixedPairs, encode_pair
-from smoke import load_inputs, load_model, make_trainer, train_step
+from .data import FULL_PAIRS, MixedPairs, encode_pair, load_inputs, pair_length
+from .training import load_model, make_trainer, train_step
 
 
 def long_pair(tokenizer, data, index, checkpointing):
@@ -20,11 +19,19 @@ def long_pair(tokenizer, data, index, checkpointing):
     row = encode_pair(tokenizer, pair, max_length=limit, max_prompt=None)
     if row is None:
         raise ValueError("Unexpected sequence length for the pinned dataset")
-    print(f"pair={index} messages={len(pair['chosen'])} prompt={len(row['prompt_input_ids'])} "
-          f"chosen={len(row['chosen_input_ids'])} rejected={len(row['rejected_input_ids'])}")
+    print(
+        f"pair={index} messages={len(pair['chosen'])} prompt={len(row['prompt_input_ids'])} "
+        f"chosen={len(row['chosen_input_ids'])} rejected={len(row['rejected_input_ids'])}"
+    )
     model, _ = load_model()
-    trainer = make_trainer(model, tokenizer, Dataset.from_list([row]), max_length=limit, max_steps=1,
-                           activation_checkpointing=checkpointing)
+    trainer = make_trainer(
+        model,
+        tokenizer,
+        Dataset.from_list([row]),
+        max_length=limit,
+        max_steps=1,
+        activation_checkpointing=checkpointing,
+    )
     if trainer.train_dataset[0] != row:
         raise ValueError("Trainer changed the long conversation")
     try:
@@ -37,12 +44,21 @@ def long_pair(tokenizer, data, index, checkpointing):
 def auto_batch(model, tokenizer, rows, start, accumulation, checkpointing):
     # Stress the longest batch first, then vary lengths. Retries cannot change weights.
     longest = sorted(rows, key=pair_length, reverse=True)
-    sample = longest[:start] + rows[:max(64, 4 * start * accumulation)]
+    sample = longest[:start] + rows[: max(64, 4 * start * accumulation)]
     steps = max(4, math.ceil(64 / (start * accumulation)))
     trainer = make_trainer(
-        model, tokenizer, Dataset.from_list(sample),
-        activation_checkpointing=checkpointing, train_sampling_strategy="sequential", microbatch=start, auto_find_batch_size=True,
-        max_steps=steps, gradient_accumulation_steps=accumulation, learning_rate=0.0, logging_steps=1, seed=42,
+        model,
+        tokenizer,
+        Dataset.from_list(sample),
+        activation_checkpointing=checkpointing,
+        train_sampling_strategy="sequential",
+        microbatch=start,
+        auto_find_batch_size=True,
+        max_steps=steps,
+        gradient_accumulation_steps=accumulation,
+        learning_rate=0.0,
+        logging_steps=1,
+        seed=42,
     )
     result = trainer.train()
     if result.global_step != steps or not math.isfinite(result.training_loss):
@@ -86,8 +102,11 @@ def probe(trainer, rows, sizes=None):
             model.zero_grad(set_to_none=True)
         count = sum(map(len, batches))
         peak = torch.cuda.max_memory_allocated() / 2**30
-        print(f"microbatch={size} pairs={count} seconds={elapsed:.3f} pairs/s={count/elapsed:.3f} "
-              f"peak_GiB={peak:.2f}", flush=True)
+        print(
+            f"microbatch={size} pairs={count} seconds={elapsed:.3f} pairs/s={count / elapsed:.3f} "
+            f"peak_GiB={peak:.2f}",
+            flush=True,
+        )
         return True
 
     longest = sorted(rows, key=pair_length, reverse=True)
@@ -96,7 +115,7 @@ def probe(trainer, rows, sizes=None):
         sample = sorted(rows[:80], key=pair_length)
         for size in sizes:
             if attempt(size, [longest[:size]]):
-                attempt(size, [sample[i:i + size] for i in range(0, len(sample), size)])
+                attempt(size, [sample[i : i + size] for i in range(0, len(sample), size)])
         return
     low, high = 0, 1
     while high <= len(rows) and attempt(high, [longest[:high]]):
@@ -114,19 +133,35 @@ def probe(trainer, rows, sizes=None):
     sample = rows[:64]
     sizes = {1 << i for i in range(7) if 1 << i <= low}
     for size in sorted(sizes | {low}):
-        attempt(size, [sample[i:i + size] for i in range(0, len(sample), size)])
+        attempt(size, [sample[i : i + size] for i in range(0, len(sample), size)])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--pair", type=int, choices=(492, 511), help="Train one complete long pair")
-    mode.add_argument("--start", type=int, help="Start automatic batch selection at this many pairs")
-    parser.add_argument("--accumulation", type=int, default=1, help="Set the number of forward passes per update with --start")
-    mode.add_argument("--sizes", type=int, nargs="+", choices=(1, 2, 4, 5, 10, 20),
-                      help="Compare divisors of 20 on the same 80 length-sorted pairs")
-    parser.add_argument("--no-activation-checkpointing", dest="activation_checkpointing", action="store_false",
-                        help="Keep activations in GPU memory instead of recomputing them")
+    mode.add_argument(
+        "--start", type=int, help="Start automatic batch selection at this many pairs"
+    )
+    parser.add_argument(
+        "--accumulation",
+        type=int,
+        default=1,
+        help="Set the number of forward passes per update with --start",
+    )
+    mode.add_argument(
+        "--sizes",
+        type=int,
+        nargs="+",
+        choices=(1, 2, 4, 5, 10, 20),
+        help="Compare divisors of 20 on the same 80 length-sorted pairs",
+    )
+    parser.add_argument(
+        "--no-activation-checkpointing",
+        dest="activation_checkpointing",
+        action="store_false",
+        help="Keep activations in GPU memory instead of recomputing them",
+    )
     args = parser.parse_args()
     print(f"activation_checkpointing={args.activation_checkpointing}")
     if args.accumulation < 1:
@@ -141,9 +176,18 @@ def main():
     train, _ = MixedPairs(tokenizer, data).select("full")
     model, _ = load_model()
     if args.start:
-        auto_batch(model, tokenizer, list(train), args.start, args.accumulation, args.activation_checkpointing)
+        auto_batch(
+            model,
+            tokenizer,
+            list(train),
+            args.start,
+            args.accumulation,
+            args.activation_checkpointing,
+        )
         return
-    trainer = make_trainer(model, tokenizer, train, max_steps=1, activation_checkpointing=args.activation_checkpointing)
+    trainer = make_trainer(
+        model, tokenizer, train, max_steps=1, activation_checkpointing=args.activation_checkpointing
+    )
     trainer.model.train()
     if args.activation_checkpointing:
         trainer.model.activation_checkpointing_enable()

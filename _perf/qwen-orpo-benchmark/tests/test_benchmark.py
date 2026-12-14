@@ -10,49 +10,68 @@ import torch
 from transformers import LlamaConfig, LlamaForCausalLM
 from trl.experimental.orpo import ORPOConfig
 
-from benchmark import (
-    BenchmarkTrainer,
-    Timer,
-    count_tokens,
-    evaluate,
-    main,
-    source_metrics,
-    warm_metrics,
-)
-from evaluate import compare_arms, controls, history_effect, score, summarize
 from examples.train import encode_pair as example_pair
 from examples.train import training_pairs
-from history import MixedPairs, eligible, encode_pair, parse_dialogue
-from smoke import load_inputs
-from uncertainty import bootstrap
+from qwen_orpo.benchmark import Timer, count_tokens, main, warm_metrics
+from qwen_orpo.data import (
+    MixedPairs,
+    eligible,
+    encode_pair,
+    load_inputs,
+    parse_dialogue,
+)
+from qwen_orpo.evaluate import compare_arms, controls, history_effect, score, summarize
+from qwen_orpo.metrics import bootstrap, evaluate, source_metrics
+from qwen_orpo.training import BenchmarkTrainer
 
 
 class TimingTest(unittest.TestCase):
     def test_first_update_excluded(self):
         timer = Timer(None, full=True)
-        args = SimpleNamespace(max_steps=3, per_device_train_batch_size=2, gradient_accumulation_steps=2)
-        rows = [dict(pair_id=i, chosen_input_ids=[0] * i, rejected_input_ids=[0]) for i in range(12)]
+        args = SimpleNamespace(
+            max_steps=3, per_device_train_batch_size=2, gradient_accumulation_steps=2
+        )
+        rows = [
+            dict(pair_id=i, chosen_input_ids=[0] * i, rejected_input_ids=[0]) for i in range(12)
+        ]
         trainer = SimpleNamespace(args=args, train_dataset=rows, order=list(reversed(range(12))))
-        with patch("benchmark.torch.cuda") as cuda, patch("benchmark.pynvml") as nvml, \
-                patch("benchmark.time.perf_counter", side_effect=[2.0, 6.0]):
+        with (
+            patch("qwen_orpo.benchmark.torch.cuda") as cuda,
+            patch("qwen_orpo.benchmark.pynvml") as nvml,
+            patch("qwen_orpo.benchmark.time.perf_counter", side_effect=[2.0, 6.0]),
+        ):
             nvml.nvmlDeviceGetPowerUsage.side_effect = [100000, 200000]
             nvml.nvmlDeviceGetUtilizationRates.return_value.gpu = 85
             for step in range(1, 4):
                 timer.on_step_end(args, SimpleNamespace(global_step=step, max_steps=3), None)
             cuda.reset_peak_memory_stats.assert_not_called()
             self.assertEqual(cuda.synchronize.call_count, 2)
-        self.assertEqual(warm_metrics(trainer, timer), dict(warm_s=4, warm_tokens=36, warm_tokens_per_s=9,
-                                                          mean_power_W=150, mean_gpu_util_pct=85))
+        self.assertEqual(
+            warm_metrics(trainer, timer),
+            dict(
+                warm_s=4,
+                warm_tokens=36,
+                warm_tokens_per_s=9,
+                mean_power_W=150,
+                mean_gpu_util_pct=85,
+            ),
+        )
         args.max_steps = 1
         self.assertEqual(warm_metrics(trainer, timer), {})
 
     def test_checkpointing_flag(self):
         for module in ("benchmark", "capacity"):
-            entry = import_module(module)
+            entry = import_module("qwen_orpo." + module)
             for flag, enabled in [([], True), (["--no-activation-checkpointing"], False)]:
-                with patch("sys.argv", [module, *flag]), patch.object(entry, "load_inputs", return_value=(None, None)), \
-                        patch.object(entry, "MixedPairs") as pool, patch.object(entry, "load_model", return_value=(None, 0)), \
-                        patch.object(entry, "make_trainer", side_effect=RuntimeError("captured")) as make:
+                with (
+                    patch("sys.argv", [module, *flag]),
+                    patch.object(entry, "load_inputs", return_value=(None, None)),
+                    patch.object(entry, "MixedPairs") as pool,
+                    patch.object(entry, "load_model", return_value=(None, 0)),
+                    patch.object(
+                        entry, "make_trainer", side_effect=RuntimeError("captured")
+                    ) as make,
+                ):
                     pool.return_value.micro.return_value = ([], {})
                     pool.return_value.select.return_value = ([], {})
                     with self.assertRaisesRegex(RuntimeError, "captured"):
@@ -69,15 +88,28 @@ class DataTest(unittest.TestCase):
         train, manifest = cls.pool.select("full")
         cls.meta = {r["pair_id"]: r for r in manifest["rows"] + cls.pool.holdout_manifest["rows"]}
         cls.shared = cls.pool.holdout
-        tiny = LlamaForCausalLM(LlamaConfig(
-            vocab_size=128, hidden_size=32, intermediate_size=64, num_hidden_layers=1,
-            num_attention_heads=2, num_key_value_heads=2,
-        ))
+        tiny = LlamaForCausalLM(
+            LlamaConfig(
+                vocab_size=128,
+                hidden_size=32,
+                intermediate_size=64,
+                num_hidden_layers=1,
+                num_attention_heads=2,
+                num_key_value_heads=2,
+            )
+        )
         cls.trainer = BenchmarkTrainer(
-            model=tiny, processing_class=cls.tokenizer, train_dataset=train,
+            model=tiny,
+            processing_class=cls.tokenizer,
+            train_dataset=train,
             eval_dataset=cls.shared,
             args=ORPOConfig(
-                output_dir="outputs", per_device_eval_batch_size=1, use_cpu=True, bf16=False, report_to="none", remove_unused_columns=False,
+                output_dir="outputs",
+                per_device_eval_batch_size=1,
+                use_cpu=True,
+                bf16=False,
+                report_to="none",
+                remove_unused_columns=False,
             ),
         )
 
@@ -122,19 +154,26 @@ class DataTest(unittest.TestCase):
             trainer.model.zero_grad()
             total = 0
             for i in range(0, 4, size):
-                batch = trainer.data_collator(rows[i:i + size])
+                batch = trainer.data_collator(rows[i : i + size])
                 for key, values in batch.items():
                     if key.endswith(("_input_ids", "_labels")):
                         batch[key] = torch.where(values >= 0, values % 128, values)
                 if oracle:
                     chosen, rejected = logp(batch, "chosen"), logp(batch, "rejected")
-                    odds = chosen - rejected - torch.log1p(-chosen.exp()) + torch.log1p(-rejected.exp())
+                    odds = (
+                        chosen
+                        - rejected
+                        - torch.log1p(-chosen.exp())
+                        + torch.log1p(-rejected.exp())
+                    )
                     loss = -chosen - trainer.beta * torch.nn.functional.logsigmoid(odds)
                 else:
                     loss, _ = trainer.get_batch_loss_metrics(trainer.model, batch)
                 (loss * (size / 4)).backward()
                 total += loss.item() * (size / 4)
-            return total, [p.grad.detach().clone() for p in trainer.model.parameters() if p.grad is not None]
+            return total, [
+                p.grad.detach().clone() for p in trainer.model.parameters() if p.grad is not None
+            ]
 
         standard = gradients(1)
         torch.testing.assert_close(standard, gradients(4), atol=1e-5, rtol=1e-5)
@@ -142,7 +181,9 @@ class DataTest(unittest.TestCase):
         trainer.answer_only = True
         answer = gradients(1)
         self.assertFalse(math.isclose(standard[0], answer[0], rel_tol=1e-4))
-        self.assertTrue(any(not torch.allclose(a, b) for a, b in zip(standard[1], answer[1], strict=True)))
+        self.assertTrue(
+            any(not torch.allclose(a, b) for a, b in zip(standard[1], answer[1], strict=True))
+        )
         torch.testing.assert_close(answer, gradients(4), atol=1e-5, rtol=1e-5)
         torch.testing.assert_close(answer, gradients(1, oracle=True), atol=1e-5, rtol=1e-5)
 
@@ -170,7 +211,9 @@ class DataTest(unittest.TestCase):
         self.assertEqual(summary["perplexity"]["adapter_minus_base"]["se"], 0)
 
     def test_helpfulness_format(self):
-        turns = parse_dialogue("\n\nHuman: hi\n\nAssistant: hello\n\nHuman: why?\n\nAssistant: because")
+        turns = parse_dialogue(
+            "\n\nHuman: hi\n\nAssistant: hello\n\nHuman: why?\n\nAssistant: because"
+        )
         self.assertEqual([m["role"] for m in turns], ["user", "assistant"] * 2)
         self.assertEqual(turns[-1]["content"], "because")
         self.assertFalse(parse_dialogue("\n\nHuman: hi\n\nHuman: again"))
@@ -185,7 +228,9 @@ class DataTest(unittest.TestCase):
     def test_controls(self):
         def item(i):
             story = [dict(role="system", content=f"Story {i}")]
-            turns = [dict(role=r, content=f"{i}-{j}") for j, r in enumerate(["user", "assistant"] * 2)]
+            turns = [
+                dict(role=r, content=f"{i}-{j}") for j, r in enumerate(["user", "assistant"] * 2)
+            ]
             return str(i), story, turns
 
         for uid, donor, cases in controls([item(0), item(1)]):
@@ -196,8 +241,10 @@ class DataTest(unittest.TestCase):
             self.assertEqual(cases["unrelated"][1]["content"], donor + "-0")
 
         def rows(full, last, unrelated):
-            return [dict(id=i, full=[full, 1, 1], last=[last, 1, 1], unrelated=[unrelated, 1, 1])
-                    for i in range(3)]
+            return [
+                dict(id=i, full=[full, 1, 1], last=[last, 1, 1], unrelated=[unrelated, 1, 1])
+                for i in range(3)
+            ]
 
         base = rows(2, 3, 3)
         self.assertTrue(compare_arms(rows(1, 3, 3), base, base)["passes_checks"])
@@ -205,12 +252,32 @@ class DataTest(unittest.TestCase):
         self.assertFalse(compare_arms(rows(1, 3, 1), base, base)["passes_checks"])
 
     def test_partial_step(self):
-        for count, size, flags in [(1000, 16, []), (1000, 22, []), (10000, 22, ["--featured"]),
-                                   (10000, 16, ["--featured"])]:
-            argv = ["benchmark.py", "full", "--output", "tmp", "--pairs-per-step", str(size), *flags]
-            with self.subTest(count=count, size=size), patch("sys.argv", argv), patch("sys.stderr"), \
-                    patch("benchmark.load_inputs", return_value=(None, None)), patch("benchmark.MixedPairs") as pool, \
-                    patch("benchmark.load_model", side_effect=RuntimeError("reached model loading")):
+        for count, size, flags in [
+            (1000, 16, []),
+            (1000, 22, []),
+            (10000, 22, ["--featured"]),
+            (10000, 16, ["--featured"]),
+        ]:
+            argv = [
+                "qwen_orpo.benchmark",
+                "full",
+                "--output",
+                "tmp",
+                "--pairs-per-step",
+                str(size),
+                *flags,
+            ]
+            with (
+                self.subTest(count=count, size=size),
+                patch("sys.argv", argv),
+                patch("sys.stderr"),
+                patch("qwen_orpo.benchmark.load_inputs", return_value=(None, None)),
+                patch("qwen_orpo.benchmark.MixedPairs") as pool,
+                patch(
+                    "qwen_orpo.benchmark.load_model",
+                    side_effect=RuntimeError("reached model loading"),
+                ),
+            ):
                 pool.return_value.select.return_value = (range(count), {})
                 if count % size:
                     with self.assertRaises(SystemExit) as error:
@@ -229,14 +296,19 @@ class DataTest(unittest.TestCase):
         def shrink(row):
             return {
                 key: [v % 128 if v >= 0 else v for v in values]
-                for key, values in row.items() if key.endswith(("_input_ids", "_labels"))
+                for key, values in row.items()
+                if key.endswith(("_input_ids", "_labels"))
             }
 
         prompts = set(map(tuple, self.shared["prompt_input_ids"]))
         self.assertEqual(len(prompts), 100)
-        self.assertTrue(prompts.isdisjoint(map(tuple, self.trainer.train_dataset["prompt_input_ids"])))
+        self.assertTrue(
+            prompts.isdisjoint(map(tuple, self.trainer.train_dataset["prompt_input_ids"]))
+        )
         holdout = self.shared.map(shrink)
-        tokens = sum(sum(row[s + "_attention_mask"]) for row in holdout for s in ("chosen", "rejected"))
+        tokens = sum(
+            sum(row[s + "_attention_mask"]) for row in holdout for s in ("chosen", "rejected")
+        )
         self.assertEqual(count_tokens(holdout, holdout["pair_id"]), tokens)
         old_padding = self.trainer.padding_value
         self.addCleanup(setattr, self.trainer, "padding_value", old_padding)
@@ -246,8 +318,9 @@ class DataTest(unittest.TestCase):
         self.assertTrue(0 <= metrics["rewards/accuracies"] <= 1)
         scores = self.trainer.scores
         parts = source_metrics(scores, scores, self.pool.holdout_manifest)
-        self.assertAlmostEqual(0.8 * parts["orpo/after/loss"] + 0.2 * parts["hh/after/loss"],
-                               metrics["loss"], places=5)
+        self.assertAlmostEqual(
+            0.8 * parts["orpo/after/loss"] + 0.2 * parts["hh/after/loss"], metrics["loss"], places=5
+        )
 
     def test_native_tokens_survive_trl(self):
         trainer, tokenizer = self.trainer, self.tokenizer
@@ -261,39 +334,51 @@ class DataTest(unittest.TestCase):
                 pair = self.pool.pair(meta["source"], meta["source_row_id"])
                 self.assertEqual(pair["chosen"][:-1], pair["rejected"][:-1])
                 prompt = tokenizer.apply_chat_template(
-                    pair["chosen"][:-1], tokenize=True, enable_thinking=False, add_generation_prompt=True,
+                    pair["chosen"][:-1],
+                    tokenize=True,
+                    enable_thinking=False,
+                    add_generation_prompt=True,
                 )
                 self.assertLessEqual(len(prompt), 512)
                 self.assertEqual(row["prompt_input_ids"], prompt)
                 self.assertEqual(row["prompt_attention_mask"], [1] * len(prompt))
                 self.assertNotEqual(row["chosen_labels"], row["rejected_labels"])
                 batch = trainer.concatenated_inputs(
-                    trainer.data_collator([row]), is_encoder_decoder=False,
-                    padding_value=trainer.padding_value, device="cpu",
+                    trainer.data_collator([row]),
+                    is_encoder_decoder=False,
+                    padding_value=trainer.padding_value,
+                    device="cpu",
                 )
                 for i, side in enumerate(("chosen", "rejected")):
                     self.assertEqual(pair[side][-1]["role"], "assistant")
                     ids = tokenizer.apply_chat_template(
-                        pair[side], tokenize=True, enable_thinking=False, add_generation_prompt=False,
+                        pair[side],
+                        tokenize=True,
+                        enable_thinking=False,
+                        add_generation_prompt=False,
                     )
                     self.assertLessEqual(len(ids), 1024)
-                    self.assertEqual(ids[:len(prompt)], prompt)
+                    self.assertEqual(ids[: len(prompt)], prompt)
                     self.assertEqual(ids[-2:], [tokenizer.eos_token_id, 198])
-                    answer = ids[len(prompt):]
+                    answer = ids[len(prompt) :]
                     self.assertTrue(answer[:-2])
                     self.assertEqual(answer.count(tokenizer.eos_token_id), 1)
                     mask = batch["concatenated_attention_mask"][i]
                     padding = len(mask) - len(ids)
                     self.assertEqual(mask.tolist(), [1] * len(ids) + [0] * padding)
-                    self.assertEqual(batch["concatenated_input_ids"][i, :len(ids)].tolist(), ids)
+                    self.assertEqual(batch["concatenated_input_ids"][i, : len(ids)].tolist(), ids)
                     # Independently reconstruct Qwen's loss mask for the final assistant turn.
-                    segments = encoder.encode(pair[side], add_generation_prompt=False, enable_thinking=False)
+                    segments = encoder.encode(
+                        pair[side], add_generation_prompt=False, enable_thinking=False
+                    )
                     labels = []
                     for segment in segments:
-                        tokens = tokenizer.tokenize_segment(segment.text, allow_special=segment.allow_special)
+                        tokens = tokenizer.tokenize_segment(
+                            segment.text, allow_special=segment.allow_special
+                        )
                         labels.extend(tokens if segment.trainable else [-100] * len(tokens))
-                    labels[:len(prompt)] = [-100] * len(prompt)
-                    self.assertEqual(labels[len(prompt):], answer[:-1] + [-100])
+                    labels[: len(prompt)] = [-100] * len(prompt)
+                    self.assertEqual(labels[len(prompt) :], answer[:-1] + [-100])
                     labels.extend([-100] * padding)
                     self.assertEqual(batch["concatenated_labels"][i].tolist(), labels)
         print(f"Verified {len(rows)} pairs through TRL and native Qwen masks")

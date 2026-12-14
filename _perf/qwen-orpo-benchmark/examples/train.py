@@ -20,11 +20,16 @@ DATA_REVISION = "0f72511202b8f093e9be60e1683d84b046062e36"
 
 def load_inputs():
     tokenizer = AutoTokenizer.from_pretrained(
-        "Qwen/Qwen4-35B-A3B", revision=TOKENIZER_REVISION,
-        trust_remote_code=True, token=False,
+        "Qwen/Qwen4-35B-A3B",
+        revision=TOKENIZER_REVISION,
+        trust_remote_code=True,
+        token=False,
     )
     data = load_dataset(
-        "mlabonne/orpo-dpo-mix-40k", split="train", token=False, revision=DATA_REVISION,
+        "mlabonne/orpo-dpo-mix-40k",
+        split="train",
+        token=False,
+        revision=DATA_REVISION,
     )
     return tokenizer, data
 
@@ -47,14 +52,14 @@ def encode_pair(tokenizer, pair):
     row = {"prompt_input_ids": prompt, "prompt_attention_mask": [1] * len(prompt)}
     for side in ("chosen", "rejected"):
         ids = encode(pair[side])
-        if ids[:len(prompt)] != prompt:
+        if ids[: len(prompt)] != prompt:
             raise ValueError(f"The {side} sequence does not start with the shared prompt")
         # The pinned template ends assistant turns with <|im_end|> followed by a newline.
         if ids[-2:] != [tokenizer.eos_token_id, 198]:
             raise ValueError(f"Unexpected {side} turn ending")
         if len(ids) > MAX_LENGTH:
             return None
-        answer = ids[len(prompt):]
+        answer = ids[len(prompt) :]
         if not answer or answer == [tokenizer.eos_token_id, 198]:
             raise ValueError(f"Empty {side} response")
         row[f"{side}_input_ids"] = ids
@@ -71,13 +76,17 @@ class QwenORPOTrainer(ORPOTrainer):
     def _update_auto_batch_size(self, batch_size):
         print(f"Trying batch {batch_size} at step {self.state.global_step}", flush=True)
         if self.state.global_step:
-            raise RuntimeError("Memory ran out after an update. Restart with a smaller initial batch.")
+            raise RuntimeError(
+                "Memory ran out after an update. Restart with a smaller initial batch."
+            )
         super()._update_auto_batch_size(batch_size)
 
     def _clip_grad_norm(self, model):
         # Single GPU, BF16. Refuse an invalid update before AdamW changes the weights.
         return torch.nn.utils.clip_grad_norm_(
-            model.parameters(), self.args.max_grad_norm, error_if_nonfinite=True,
+            model.parameters(),
+            self.args.max_grad_norm,
+            error_if_nonfinite=True,
         )
 
     @staticmethod
@@ -99,13 +108,19 @@ def parse_dialogue(text):
 
 
 def helpful_data():
-    path = hf_hub_download("Anthropic/hh-rlhf", "helpful-base/train.jsonl.gz", repo_type="dataset",
-                           revision=HH_REVISION, token=False)
+    path = hf_hub_download(
+        "Anthropic/hh-rlhf",
+        "helpful-base/train.jsonl.gz",
+        repo_type="dataset",
+        revision=HH_REVISION,
+        token=False,
+    )
     return load_dataset("json", data_files=path, split="train")
 
 
 def training_pairs(tokenizer, data):
     # Frozen source rows from the audited split. The example needs no parent repository.
+    # fmt: off
     orpo_ids = [
         31165, 8543, 33950, 25973, 19397, 11507, 27701, 6957, 15464, 10486, 25021, 43062, 39881,
         26001, 24532, 35931, 36689, 20579, 11226, 3560, 34894, 33913, 16408, 38604, 20751, 34707,
@@ -120,13 +135,16 @@ def training_pairs(tokenizer, data):
         42320, 40905, 37258, 42575, 17844, 20778, 1238, 15708, 10937, 15395, 27036, 10371, 37196,
         5911, 27414, 28515, 38921, 20961, 7466, 36604, 11338, 1873, 11137, 34097, 6937, 13097
     ]
+    # fmt: on
     hh = helpful_data()
     pairs = [data[i] for i in orpo_ids]
     pairs.extend({s: parse_dialogue(hh[i][s]) for s in ("chosen", "rejected")} for i in hh_ids)
     rows = [encode_pair(tokenizer, pair) for pair in pairs]
     if any(row is None for row in rows):
         raise ValueError("A pinned row exceeds the token limits")
-    rows.sort(key=lambda r: max(len(r["chosen_input_ids"]), len(r["rejected_input_ids"])), reverse=True)
+    rows.sort(
+        key=lambda r: max(len(r["chosen_input_ids"]), len(r["rejected_input_ids"])), reverse=True
+    )
     return Dataset.from_list(rows)
 
 
@@ -138,27 +156,48 @@ def main():
     tokenizer, data = load_inputs()
     train = training_pairs(tokenizer, data)
     model = Qwen4MoeForConditionalGeneration.from_pretrained(
-        MODEL, revision=MODEL_REVISION, token=False,
-        dtype=torch.bfloat16, device_map={"": 0}, experts_implementation="grouped_mm",
+        MODEL,
+        revision=MODEL_REVISION,
+        token=False,
+        dtype=torch.bfloat16,
+        device_map={"": 0},
+        experts_implementation="grouped_mm",
         attn_implementation="eager",
     )
     trainer = QwenORPOTrainer(
-        model=model, processing_class=tokenizer, train_dataset=train,
+        model=model,
+        processing_class=tokenizer,
+        train_dataset=train,
         peft_config=LoraConfig(
-            task_type="CAUSAL_LM", revision=MODEL_REVISION,
-            r=16, lora_alpha=32, lora_dropout=0.05,
+            task_type="CAUSAL_LM",
+            revision=MODEL_REVISION,
+            r=16,
+            lora_alpha=32,
+            lora_dropout=0.05,
             target_modules=r".*\.layers\.\d+\.(self_attn\.[qkvo]_proj|linear_attn\.(in_proj_qkv|out_proj))",
         ),
         args=ORPOConfig(
-            output_dir="outputs", seed=42,
-            per_device_train_batch_size=8, auto_find_batch_size=True,
+            output_dir="outputs",
+            seed=42,
+            per_device_train_batch_size=8,
+            auto_find_batch_size=True,
             train_sampling_strategy="sequential",
             learning_rate=2e-6,
-            max_length=MAX_LENGTH, beta=0.1, disable_dropout=False,
-            bf16=True, activation_checkpointing=True, optim="adamw_torch",
-            remove_unused_columns=False, logging_nan_inf_filter=False,
-            save_strategy="no", report_to="none", num_train_epochs=1,
-            gradient_accumulation_steps=4, warmup_steps=1, lr_scheduler_type="linear", logging_steps=1,
+            max_length=MAX_LENGTH,
+            beta=0.1,
+            disable_dropout=False,
+            bf16=True,
+            activation_checkpointing=True,
+            optim="adamw_torch",
+            remove_unused_columns=False,
+            logging_nan_inf_filter=False,
+            save_strategy="no",
+            report_to="none",
+            num_train_epochs=1,
+            gradient_accumulation_steps=4,
+            warmup_steps=1,
+            lr_scheduler_type="linear",
+            logging_steps=1,
         ),
     )
     result = trainer.train()

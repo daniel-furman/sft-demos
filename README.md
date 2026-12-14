@@ -4,22 +4,36 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/release/python-390/) 
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black) 
 
-## Qwen4 ORPO on RunPod
-
-We benchmarked single-GPU [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) LoRA ORPO fine-tuning on one RunPod **NVIDIA B300 288 GB** (`$9.29/hr`) versus one **H100 SXM 80 GB** (`$4.39/hr`). At one pair per pass, the H100 costs less. When tuned to use its extra VRAM — disabling activation checkpointing and processing five pairs per pass instead of two — the B300 delivered **3.15× sustained throughput at 33% lower estimated GPU cost** over updates 2–50 (`694,949` identical tokens).
-
-| Axis | H100 SXM 80 GB | B300 288 GB |
-|---|---:|---:|
-| Tuned 1K (`pairs_per_step=20`, updates 2–50) | 1,067 tok/s · $0.79 (`2×10`, ckpt on) | **3,361 tok/s · $0.53** (`5×4`, ckpt off) |
-| Fixed 1K (`1×4`, updates 2–250) | 716 tok/s · **$1.20** | 963 tok/s · $1.89 |
-| Long-context capacity (`8,516`-token branch) | Out of memory | **116.26 GiB** |
-| Largest tested microbatch (`<=1,024` tokens) | 2 pairs | **22 pairs** |
-
-[Read the full benchmark walkthrough](_perf/qwen-orpo-benchmark/) · [Run the three-file example](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) (set **container disk to 180 GB**). RunPod provided compute credits.
-
 ## 📚 Intro
 
-This repo contains demos for finetuning of Large Language Models (LLMs), like Meta's [llama-3](https://huggingface.co/meta-llama/Meta-Llama-3-8B). In particular, we focus on training for short-form instruction following.
+This repo shows how to fine-tune large language models (LLMs) like
+[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) and
+Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B).
+Most demos focus on short-form instruction following. Our latest Qwen4
+example also covers multi-turn conversations, where earlier messages
+can change which answer a reader prefers.
+
+## Qwen4 ORPO on RunPod
+
+We trained Qwen4 LoRA adapters on the same 1,000 preference pairs using
+Odds Ratio Preference Optimization (ORPO). At one pair per forward pass,
+the H100 SXM cost less. When we tuned the batch size for each GPU, the
+B300 delivered **3.15× the sustained throughput at 33% lower estimated
+GPU cost** over the same 694,949 tokens.
+
+| Training window | H100 SXM 80 GB | B300 288 GB |
+|---|---:|---:|
+| Tuned, updates 2–50 | 1,067 tokens/s · $0.79 | 3,361 tokens/s · $0.53 |
+| Fixed, updates 2–250 | 716 tokens/s · $1.20 | 963 tokens/s · $1.89 |
+
+The B300 also handled an 8,516-token branch that exhausted the H100’s
+memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
+We’re training a separate [10,000-pair Qwen4 adapter](_perf/qwen-orpo-benchmark/#train-on-longer-conversations)
+on conversations of up to 4,096 tokens per branch.
+
+[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Try the three-file example](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
+
+Set the container disk to **180 GB**. RunPod provided compute credits.
 
 ---
 

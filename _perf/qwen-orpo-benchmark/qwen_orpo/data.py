@@ -1,4 +1,4 @@
-"""Sample matched history conditions from two preference datasets."""
+"""Load the pinned tokenizer and construct matched preference samples."""
 
 import hashlib
 import json
@@ -8,10 +8,41 @@ from collections import Counter
 
 from datasets import Dataset, load_dataset
 from huggingface_hub import hf_hub_download
+from transformers import AutoTokenizer
 
+FULL_PAIRS = 1000
 MAX_LENGTH = 1024
-
+TOKENIZER_REVISION = "c93e56b88723044caa5fb44d752795e41f7a0cc8"
+DATA_REVISION = "0f72511202b8f093e9be60e1683d84b046062e36"
 HH_REVISION = "09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa"
+
+
+def load_inputs():
+    tokenizer = AutoTokenizer.from_pretrained(
+        "Qwen/Qwen4-35B-A3B",
+        revision=TOKENIZER_REVISION,
+        trust_remote_code=True,
+        token=False,
+    )
+    data = load_dataset(
+        "mlabonne/orpo-dpo-mix-40k",
+        split="train",
+        token=False,
+        revision=DATA_REVISION,
+    )
+    return tokenizer, data
+
+
+def pair_length(row):
+    return max(len(row["chosen_input_ids"]), len(row["rejected_input_ids"]))
+
+
+def group_by_length(data, pairs_per_step):
+    # Shuffle whole updates so both cards see identical pairs regardless of microbatch size.
+    indices = sorted(range(len(data)), key=lambda i: pair_length(data[i]))
+    groups = [indices[i : i + pairs_per_step] for i in range(0, len(data), pairs_per_step)]
+    random.Random(42).shuffle(groups)
+    return data.select([i for group in groups for i in group])
 
 
 def parse_dialogue(text):
@@ -29,8 +60,12 @@ def parse_dialogue(text):
 def eligible(tokenizer, pair, *, truncate=False, max_length=MAX_LENGTH, max_prompt=512):
     for side in ("chosen", "rejected"):
         messages = pair.get(side)
-        if (not messages or len(messages) < 2 or messages[-1]["role"] != "assistant"
-                or messages[-2]["role"] != "user"):
+        if (
+            not messages
+            or len(messages) < 2
+            or messages[-1]["role"] != "assistant"
+            or messages[-2]["role"] != "user"
+        ):
             return None, "malformed_dialogue"
         if not (messages[-1]["content"] or "").strip():
             return None, "empty_answer"
@@ -55,7 +90,7 @@ def eligible(tokenizer, pair, *, truncate=False, max_length=MAX_LENGTH, max_prom
     row = {"prompt_input_ids": prompt, "prompt_attention_mask": [1] * len(prompt)}
     for side in ("chosen", "rejected"):
         full = encode(pair[side])
-        if full[:len(prompt)] != prompt:
+        if full[: len(prompt)] != prompt:
             raise ValueError(f"The {side} sequence does not start with the shared prompt")
         # The pinned template ends assistant turns with <|im_end|> followed by a newline.
         if full[-2:] != [tokenizer.eos_token_id, 198]:
@@ -63,7 +98,7 @@ def eligible(tokenizer, pair, *, truncate=False, max_length=MAX_LENGTH, max_prom
         if len(full) > max_length and not truncate:
             return None, "over_max_length"
         ids = full[:max_length]
-        answer = ids[len(prompt):]
+        answer = ids[len(prompt) :]
         if not answer or answer == [tokenizer.eos_token_id, 198]:
             return None, "empty_answer"
         row[f"{side}_input_ids"] = ids
@@ -87,8 +122,13 @@ def prompt_key(messages):
 
 
 def helpful_data():
-    path = hf_hub_download("Anthropic/hh-rlhf", "helpful-base/train.jsonl.gz", repo_type="dataset",
-                           revision=HH_REVISION, token=False)
+    path = hf_hub_download(
+        "Anthropic/hh-rlhf",
+        "helpful-base/train.jsonl.gz",
+        repo_type="dataset",
+        revision=HH_REVISION,
+        token=False,
+    )
     return load_dataset("json", data_files=path, split="train")
 
 
@@ -98,8 +138,10 @@ class MixedPairs:
     def __init__(self, tokenizer, data):
         self.tokenizer = tokenizer
         self.sources = {"orpo": data, "hh": helpful_data()}
-        self.order = {s: Dataset.from_dict({"id": range(len(d))}).shuffle(seed=42)["id"][:]
-                      for s, d in self.sources.items()}
+        self.order = {
+            s: Dataset.from_dict({"id": range(len(d))}).shuffle(seed=42)["id"][:]
+            for s, d in self.sources.items()
+        }
         self.reserved = set()
         self.holdout, self.holdout_manifest = self.select("holdout")
         self.reserved = {r["prompt_hash"] for r in self.holdout_manifest["rows"]}
@@ -111,8 +153,15 @@ class MixedPairs:
         return item
 
     def select(self, preset):
-        quotas = {"holdout": (80, 20), "example": (102, 26), "full": (800, 200),
-                  "featured": (8000, 2000), "smoke": (1, 1), "last": (400, 100), "history": (400, 100)}
+        quotas = {
+            "holdout": (80, 20),
+            "example": (102, 26),
+            "full": (800, 200),
+            "featured": (8000, 2000),
+            "smoke": (1, 1),
+            "last": (400, 100),
+            "history": (400, 100),
+        }
         seen = self.reserved.copy()
         selected, counts = [], {}
         history = preset in ("history", "last")
@@ -127,8 +176,13 @@ class MixedPairs:
                 ids = [18928] if source == "orpo" else [ids[10696]]
             for index in ids:
                 pair = self.pair(source, index)
-                row, reason = eligible(self.tokenizer, pair, max_length=4096 if wide else 1024,
-                                       max_prompt=None if wide else 512, truncate=preset == "smoke" and source == "orpo")
+                row, reason = eligible(
+                    self.tokenizer,
+                    pair,
+                    max_length=4096 if wide else 1024,
+                    max_prompt=None if wide else 512,
+                    truncate=preset == "smoke" and source == "orpo",
+                )
                 if reason:
                     excluded[reason] += 1
                     continue
@@ -140,7 +194,9 @@ class MixedPairs:
                     if len(messages) < 3:
                         excluded["single_turn"] += 1
                         continue
-                    last, reason = eligible(self.tokenizer, {s: pair[s][-2:] for s in ("chosen", "rejected")})
+                    last, reason = eligible(
+                        self.tokenizer, {s: pair[s][-2:] for s in ("chosen", "rejected")}
+                    )
                     if reason:
                         excluded["last_" + reason] += 1
                         continue
@@ -160,9 +216,14 @@ class MixedPairs:
                     continue
                 seen.update(keys)
                 pid = index + (len(self.sources["orpo"]) if source == "hh" else 0)
-                meta = dict(source=source, source_row_id=index, pair_id=pid, prompt_hash=key,
-                            prompt_tokens=len(row["prompt_input_ids"]),
-                            tokens=len(row["chosen_input_ids"]) + len(row["rejected_input_ids"]))
+                meta = dict(
+                    source=source,
+                    source_row_id=index,
+                    pair_id=pid,
+                    prompt_hash=key,
+                    prompt_tokens=len(row["prompt_input_ids"]),
+                    tokens=len(row["chosen_input_ids"]) + len(row["rejected_input_ids"]),
+                )
                 bucket.append((dict(pair_id=pid, **row), meta))
                 if len(regular) + len(long) == goal and preset != "featured":
                     break
@@ -177,8 +238,11 @@ class MixedPairs:
     def micro(self):
         pool, manifest = self.select("full")
         rows = manifest["rows"]
-        ids = [i for s, n in (("orpo", 80), ("hh", 20))
-               for i in [j for j, row in enumerate(rows) if row["source"] == s][:n]]
+        ids = [
+            i
+            for s, n in (("orpo", 80), ("hh", 20))
+            for i in [j for j, row in enumerate(rows) if row["source"] == s][:n]
+        ]
         # Keep the same 80/20 split during warmup and timing.
         warm, timed = ids[:16] + ids[80:84], ids[16:80] + ids[84:]
         rng = random.Random(42)
