@@ -1,62 +1,96 @@
-# RunPod ORPO · December 13, 2026
+# Qwen4 ORPO on RunPod · December 13, 2026
 
-## Contribution summary
+I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 and ran a fresh H100 SXM baseline against one B300. The H100 cost less at one pair per forward pass. After tuning each GPU, the B300 delivered **3.15× the sustained throughput at 33% lower estimated GPU cost** over updates 2–50.
 
-I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 on RunPod. The [walkthrough](../../../../README.md) covers setup, deployment and a repeatable comparison between one B300 and a fresh H100 SXM baseline. Both cards use the same model revision and preference pairs. We report fixed and tuned batch sizes separately.
+[Benchmark and results](../../../../README.md) · [Three-file example](../../../../examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) · [PR #33](https://github.com/daniel-furman/sft-demos/pull/33)
 
 Daniel Furman ([@daniel-furman](https://github.com/daniel-furman)) · RunPod provided compute credits.
 
-## Restart decision · 16:08 PST
-
-Stages 1 and 2 completed. Four Pods stopped and retained. Mixed smoke, standalone, micro and capacity checks passed. The completed 1K timings use the original dataset.
-
-Use Anthropic HH-RLHF helpful-base in every training preset, including smoke, the standalone example, capacity sampling, micro, fixed and tuned 1K, history and featured 10K. Preserve independent external tests. Supersedes the 16:05 decision to keep 1K and 10K unchanged. The mixed selectors now cover all presets. The two original long-pair probes remain separate capacity checks.
-
 ## Goals
 
-Lead the walkthrough and 150–200 word article with four distinct findings.
+### What fits on one GPU?
 
-- **Capacity.** Report intact long pairs, peak allocation and the largest tested microbatch separately from auto-batch settings.
-- **Throughput and cost.** Compare fixed and tuned 1K runs separately. Report the full training window, the window after the first update and total Pod cost. Test the 2.12× break-even ratio. Show checkpointing settings.
-- **Quality.** Report paired 95% intervals on 100 shared prompts and the 500-pair history comparison on CoQA with unrelated-history control. Include null results.
-- **Reproduction.** Pin revisions and ship the three-file demo, deploy link and verified 10K adapter. Test clean packages outside the checkout.
+At one pair per pass, the B300 completed an update on each intact test pair. The multi-turn pair peaked at 82.16 GiB for a 3,759-token branch. The longest pair peaked at 116.26 GiB for an 8,516-token branch. The H100 ran out of memory on both with this recipe.
 
-### Delivery checklist
+For branches up to 1,024 tokens, the largest batches we tested successfully were 22 pairs on the B300 and two on the H100. The standalone example starts at eight and automatically reduces the batch if needed. It settled at eight on the B300 and two on the H100.
 
-1. **Compare time and cost for one epoch over the same 1,000 pairs.** Find the largest tested microbatch that fits each GPU, then measure which size is fastest. Match pair order, effective batch, per-pair loss weighting and optimizer updates. Report actual settings, memory, training time and total Pod cost.
-2. **Keep a fixed baseline.** Run `micro` with one pair per forward pass, four per update and 80 timed pairs. Keep fixed `full` results separate from per-card tuning.
-3. **Verify the trained adapter.** Train the featured LoRA on 10,000 unique prompts up to 4,096 tokens. Reload on GPU, verify W&B, export the W&B training loss curve (`assets/wandb-loss-10k.png`), run the three qualitative generation sanity checks below, populate the featured model card draft (`memory/FEATURED_CARD_DRAFT.md`) and publish under `dfurman`. Compare all adapters on 100 shared short prompts with paired bootstrap intervals.
-4. **Measure long-context capacity.** Test the same intact multi-turn and longest overall pairs on both cards at batch one. Report OOM separately from speed. Score identical external answers with full and reduced history, with CalmeRys deferred as an optional reference.
-5. **Share the example.** Provide a standalone three-file RunPod example, reproducible walkthrough, deploy link, short article and draft PR #33.
-6. **Feature prominently in the repo root README.** Update the top-level `sft-demos/README.md` to highlight the Qwen4 ORPO RunPod benchmark, the featured 10K LoRA adapter under `dfurman`, the walkthrough (`_perf/qwen-orpo-benchmark/README.md`), the standalone example and the RunPod deploy link alongside existing finetunes.
+### When does the B300 cost less?
 
-### Model-card qualitative sanity checks (10K adapter)
+At the observed hourly rates, the B300 needed 2.12× the H100’s throughput to break even. We tested each setting once per GPU using the same model revision. Within each comparison, we matched pair order, per-pair loss weighting, pairs per update and update count.
 
-Use the **exact three prompts below verbatim** on the reloaded featured 10K `PeftModel` and include the prompts, decoding config and verbatim unedited generations in the Hugging Face model card. Use the cleanest generation code: call `model.generate(...)` directly on the reloaded `PeftModel` with native `tokenizer.apply_chat_template(..., tokenize=True, add_generation_prompt=True)` (matching training's `enable_thinking` setting) and decode only the newly generated tokens — avoid `transformers.pipeline`, which is more error-prone with FP8 + LoRA and `tokenize=False`. Decoding: `set_seed(42)`, `max_new_tokens=1000`, `do_sample=True`, `temperature=0.7`, `top_k=50`, `top_p=0.95`.
+| Run | Pairs per pass (H100 / B300) | Pairs per update | Workload |
+|---|---:|---:|---|
+| Short baseline (`micro`) | 1 / 1 | 4 | 5 warmup updates, then 80 timed pairs |
+| Fixed (`full`) | 1 / 1 | 4 | 1,000 pairs, 250 updates |
+| Tuned (`full`) | 2 / 5 | 20 | 1,000 pairs, 50 updates |
 
-1. **Example 1** — System: `"You are a helpful assistant that thinks step by step."` / User:
-   `"Is the number 9.11 larger than 9.9?"`
-2. **Example 2** — System: `"You are a helpful assistant."` / User:
-   ```text
-   The bakers at the Beverly Hills Bakery baked 200 loaves of bread on Monday morning.
-   They sold 93 loaves in the morning and 39 loaves in the afternoon.
-   A grocery store then returned 6 unsold loaves back to the bakery.
-   How many loaves of bread did the bakery have left?
-   Respond as succinctly as possible. Format the response as a completion of this table:
-   |step|subquestion|procedure|result|
-   |:---|:----------|:--------|:-----:|
-   ```
-3. **Example 3** — System: `"You are a helpful assistant."` / User:
-   `"What's a good recipe for a spicy margarita?"`
+We chose batches for speed. Both fixed runs used activation checkpointing. In the tuned runs, the H100 recomputed activations while the B300 kept them in memory.
 
-### No-BS deliverable bar
+The tuned H100 started fresh and the B300 reused a container. We excluded the first update from sustained throughput (`warm_s`). The walkthrough also reports full training time (`train_s`), peak memory and total Pod session costs.
 
-Keep these four axes visibly separated in every table, README section and the 150–200 word blog post:
+### Did the adapters improve?
 
-1. **Hardware capacity (B300’s clearest win):** B300 trains intact 3,759- and 8,516-token pairs (82.2 / 116.3 GiB) where H100 80GB OOMs, fits 11× larger microbatches (22 vs 2) and can test disabling activation checkpointing to trade VRAM directly for speed.
-2. **Sustained throughput & cost (`warm_s` vs `train_s` vs Pod cost):** Honest side-by-side of fixed `microbatch=1` (where H100 wins on cost) vs tuned `pairs_per_step=20` (showing whether B300’s VRAM headroom—including without checkpointing if verified—closes or beats the 2.12× price ratio).
-3. **Downstream quality (honest & rigorous):** Paired bootstrap intervals on 100 shared mixed holdout prompts plus the controlled 500-pair history ablation on CoQA (story-held-constant DiD and unrelated-history control), reporting whatever the data actually show—positive or null.
-4. **Zero-fluff reproducibility:** Pinned revisions, 3-file `examples/` package that auto-adapts to both H100 and B300 without code changes, one-click RunPod deploy link and a genuinely trained 10K LoRA adapter under `dfurman`.
+Both fixed runs reduced ORPO loss on 100 shared short prompts. Preference accuracy stayed flat. Neither tuned run showed a clear loss change. We report paired 95% bootstrap intervals across prompts.
+
+We also trained two adapters on the same 500 conversations with or without earlier turns. On CoQA, we kept the story and reference answer fixed and compared how much each adapter benefited from seeing the dialogue. We found no clear advantage from training with earlier turns. We also tested unrelated dialogue as a control and scored UltraChat separately. We deferred the optional CalmeRys comparison.
+
+## Restart decision · 16:08 PST
+
+We replaced the original 1,000-pair timings after adding Anthropic HH-RLHF helpful-base to ORPO-DPO-Mix. This reversed the 16:05 decision. The mix covers smoke tests, the standalone example, batch probes, `micro`, both 1,000-pair settings, the history experiment and the 10,000-pair adapter. The two original long pairs remain separate capacity checks. CoQA and UltraChat remain independent evaluations.
+
+The mixed smoke, standalone, short benchmark and capacity checks passed. We stopped and retained all four Pods after those checks. The log below preserves earlier results and decisions as we recorded them.
+
+## Reproducing the 10,000-pair adapter
+
+The featured LoRA uses 10,000 unique prompts with up to 4,096 tokens per branch. We reserve the same 100 short prompts for evaluation. This separate run does not enter the GPU comparison.
+
+Before publishing under `dfurman`, reload the adapter on GPU, verify the Weights & Biases history and export the loss curve to `assets/wandb-loss-10k.png`. Include the decoding settings, prompts and unedited replies in the model card and blog.
+
+### Three sample prompts
+
+Call `model.generate()` directly on the reloaded `PeftModel`. Use `tokenizer.apply_chat_template(..., tokenize=True, add_generation_prompt=True, enable_thinking=False)` and decode only new tokens. Reset `set_seed(42)` for each prompt. Use `max_new_tokens=1000`, `do_sample=True`, `temperature=0.7`, `top_k=50` and `top_p=0.95`.
+
+#### Decimal comparison
+
+**System** You are a helpful assistant that thinks step by step.
+
+**User**
+
+```text
+Is the number 9.11 larger than 9.9?
+```
+
+#### Table completion
+
+**System** You are a helpful assistant.
+
+**User**
+
+```text
+The bakers at the Beverly Hills Bakery baked 200 loaves of bread on Monday morning.
+They sold 93 loaves in the morning and 39 loaves in the afternoon.
+A grocery store then returned 6 unsold loaves back to the bakery.
+How many loaves of bread did the bakery have left?
+Respond as succinctly as possible. Format the response as a completion of this table:
+|step|subquestion|procedure|result|
+|:---|:----------|:--------|:-----:|
+```
+
+#### Recipe
+
+**System** You are a helpful assistant.
+
+**User**
+
+```text
+What's a good recipe for a spicy margarita?
+```
+
+## Release checklist
+
+- Pin model, dataset and package revisions. Test the benchmark and standalone example outside the checkout on a clean install. Use the same example code on both GPUs.
+- Link the walkthrough, example, RunPod template and verified adapter from the [repository README](../../../../../../README.md) and draft PR #33.
+- Keep the article’s main text to 150–200 words. Separate capacity, throughput and cost, quality and reproduction instructions. Put the three replies and detailed tables below the article.
 
 ## Decision log · Pacific time
 
