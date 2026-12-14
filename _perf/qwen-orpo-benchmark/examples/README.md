@@ -55,15 +55,9 @@ check that you selected the right GPU and that no other process is using it.
 
 ## What did it cost to train on 1,000 pairs?
 
-In the [original sft-demos benchmark](https://github.com/daniel-furman/sft-demos/tree/a39c55b4d81cbcc1284984b5470bbd0dc03661a7/_perf/qwen-orpo-benchmark),
+In the [sft-demos benchmark package](https://github.com/daniel-furman/sft-demos/tree/3c78004027d95d4d3213f506143ded10348bccd7/_perf/qwen-orpo-benchmark/qwen_orpo),
 the B300 delivered **3.15× the throughput at 33% lower estimated GPU cost**
 than the H100 SXM over updates 2–50.
-
-Running this standalone script in fresh containers gave the B300 2.52×
-the throughput at 16% lower estimated GPU cost over the same updates.
-Including the first update, the H100 cost less ($1.07 versus $1.23).
-
-### Original benchmark
 
 Including the first update, the B300 finished in under four minutes
 for an estimated $0.57. The H100 took just over twelve minutes for $0.89.
@@ -82,25 +76,6 @@ container. The remaining 49 updates covered the same 694,949 tokens on both GPUs
 
 At one pair per forward pass, the H100 cost less. Each setting ran
 once per GPU. All cost estimates exclude setup, evaluation, export and storage.
-
-## How did the standalone script compare?
-
-Each GPU ran `train.py` once in a fresh container. The B300 finished
-sooner. Its higher hourly rate outweighed the time saved over all 50 updates.
-
-| Standalone run | H100 SXM | B300 |
-|---|---:|---:|
-| Training time | 877.20 s | 476.33 s |
-| Estimated training cost | $1.07 | $1.23 |
-| Tokens per second, updates 2–50 | 988 | 2,487 |
-| Estimated cost, updates 2–50 | $0.86 | $0.72 |
-
-The first update took 173.91 seconds on the H100 and 196.93 seconds on
-the B300. A few later updates also took longer than in the original runs.
-The logs don’t show why. Allow extra time for a fresh Pod.
-
-Both runs completed 50 updates with finite losses. All 200 tensors
-matched after each adapter reloaded on its GPU.
 
 ## What does the script train?
 

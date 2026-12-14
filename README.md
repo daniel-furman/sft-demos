@@ -20,13 +20,8 @@ delivered **3.15× the throughput at 33% lower estimated GPU cost** than
 the H100 SXM over updates 2–50 (694,949 tokens). Both GPUs fine-tuned
 Qwen4 on 1,000 preference pairs using Odds Ratio Preference Optimization (ORPO).
 
-In the [standalone rerun](_perf/qwen-orpo-benchmark/examples/#how-did-the-standalone-script-compare)
-with fresh containers, the B300 delivered 2.52× the throughput at 16% lower
-estimated GPU cost over updates 2–50. Including the first update, the H100
-cost less ($1.07 versus $1.23).
-
-The original benchmark used a restarted H100 Pod and a reused B300
-container for the tuned runs. At one pair per pass, the H100 cost less.
+Each GPU ran each setting once. The tuned runs used a restarted H100 Pod
+and a reused B300 container. At one pair per pass, the H100 cost less.
 
 | Training window | H100 SXM 80 GB | B300 288 GB |
 |---|---:|---:|

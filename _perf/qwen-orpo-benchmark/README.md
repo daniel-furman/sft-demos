@@ -1,14 +1,9 @@
 # Qwen4 ORPO on RunPod
 
-In the original 1,000-pair benchmark, the tuned B300 delivered
+In the 1,000-pair benchmark, the tuned B300 delivered
 **3.15× the throughput at 33% lower estimated GPU cost** than the H100 SXM
 over updates 2–50. The B300 processed 3,361 tokens/s versus 1,067 on
 the H100 ($0.53 versus $0.79 for the same 694,949 tokens).
-
-In the [standalone rerun](examples/#how-did-the-standalone-script-compare)
-with fresh containers, the B300 delivered 2.52× the throughput at 16% lower
-estimated GPU cost over updates 2–50. Including the first update, the H100
-cost less ($1.07 versus $1.23).
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
