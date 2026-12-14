@@ -12,7 +12,7 @@ Daniel Furman ([@daniel-furman](https://github.com/daniel-furman)) · RunPod pro
 
 At one pair per pass, the B300 completed an update on each intact test pair. The multi-turn pair peaked at 82.16 GiB for a 3,759-token branch. The longest pair peaked at 116.26 GiB for an 8,516-token branch. The H100 ran out of memory on both with this recipe.
 
-For branches up to 1,024 tokens, the largest batches we tested successfully were 22 pairs on the B300 and two on the H100. The standalone example starts at eight and automatically reduces the batch if needed. It settled at eight on the B300 and two on the H100.
+For branches up to 1,024 tokens, the largest batches we tested successfully were 22 pairs on the B300 and two on the H100. The standalone example uses the tuned settings below. It trains on the same 1,000 pairs in the same order on both GPUs.
 
 ### When does the B300 cost less?
 

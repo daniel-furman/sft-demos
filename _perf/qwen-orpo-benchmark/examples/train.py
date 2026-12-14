@@ -1,13 +1,21 @@
-"""Train a Qwen4 LoRA adapter on 128 preference pairs with one GPU."""
+"""Train a Qwen4 LoRA adapter on 1,000 pairs on one H100 SXM or B300."""
 
 import math
+import random
 import re
+import time
+from pathlib import Path
 
 import torch
 from datasets import Dataset, load_dataset
 from huggingface_hub import hf_hub_download
 from peft import LoraConfig
-from transformers import AutoTokenizer, Qwen4MoeForConditionalGeneration, set_seed
+from transformers import (
+    AutoTokenizer,
+    Qwen4MoeForConditionalGeneration,
+    TrainerCallback,
+    set_seed,
+)
 from trl.experimental.orpo import ORPOConfig, ORPOTrainer
 
 MODEL = "Qwen/Qwen4-35B-A3B-FP8"
@@ -35,9 +43,14 @@ def load_inputs():
 
 
 def encode_pair(tokenizer, pair):
+    for messages in (pair["chosen"], pair["rejected"]):
+        if len(messages) < 2 or any(not (m["content"] or "").strip() for m in messages):
+            return None
+        if messages[-1]["role"] != "assistant" or messages[-2]["role"] != "user":
+            return None
     history = pair["chosen"][:-1]
     if history != pair["rejected"][:-1]:
-        raise ValueError("The chosen and rejected responses have different prompts")
+        return None
 
     def encode(messages, generate=False):
         return tokenizer.apply_chat_template(
@@ -68,18 +81,32 @@ def encode_pair(tokenizer, pair):
         labels[-1] = -100  # Qwen scores the turn terminator but masks the following newline.
         row[f"{side}_labels"] = labels
     if row["chosen_labels"] == row["rejected_labels"]:
-        raise ValueError("The two answers are identical")
+        return None
     return row
 
 
 class QwenORPOTrainer(ORPOTrainer):
-    def _update_auto_batch_size(self, batch_size):
-        print(f"Trying batch {batch_size} at step {self.state.global_step}", flush=True)
-        if self.state.global_step:
-            raise RuntimeError(
-                "Memory ran out after an update. Restart with a smaller initial batch."
+    def concatenated_forward(self, model, batch):
+        # TRL averages chosen NLL over tokens. Give each pair equal weight across microbatches.
+        chosen, rejected, logits, other, nll, *extra = super().concatenated_forward(model, batch)
+        if len(chosen) > 1:
+            del nll
+            targets = batch["chosen_input_ids"][:, 1:].masked_fill(
+                batch["chosen_attention_mask"][:, 1:] == 0, -100
             )
-        super()._update_auto_batch_size(batch_size)
+            nll = torch.stack(
+                [
+                    torch.nn.functional.cross_entropy(row[: len(ids)], ids)
+                    for row, ids in zip(logits, targets, strict=True)
+                ]
+            ).mean()
+        return chosen, rejected, logits, other, nll, *extra
+
+    def training_step(self, model, inputs, num_items_in_batch=None):
+        loss = super().training_step(model, inputs, num_items_in_batch)
+        if not torch.isfinite(loss).all():
+            raise FloatingPointError("Nonfinite training loss")
+        return loss
 
     def _clip_grad_norm(self, model):
         # Single GPU, BF16. Refuse an invalid update before AdamW changes the weights.
@@ -119,42 +146,71 @@ def helpful_data():
 
 
 def training_pairs(tokenizer, data):
-    # Frozen source rows from the audited split. The example needs no parent repository.
-    # fmt: off
-    orpo_ids = [
-        31165, 8543, 33950, 25973, 19397, 11507, 27701, 6957, 15464, 10486, 25021, 43062, 39881,
-        26001, 24532, 35931, 36689, 20579, 11226, 3560, 34894, 33913, 16408, 38604, 20751, 34707,
-        36905, 23788, 24806, 23966, 17868, 40285, 10319, 21526, 6824, 24943, 39799, 10670, 25102,
-        39440, 19776, 13565, 14312, 39021, 21294, 6688, 42752, 42055, 16113, 39058, 38256, 26056,
-        38373, 35030, 39671, 41329, 36778, 18017, 12477, 34014, 25717, 32331, 42478, 10836, 8563,
-        35455, 5813, 12484, 15836, 43157, 16811, 20390, 43145, 25772, 29646, 3959, 17628, 1360,
-        29314, 29235, 38778, 10884, 1305, 38211, 42742, 33355, 32978, 25960, 41561, 37202, 29682,
-        25760, 28755, 1941, 22046, 19272, 13147, 13990, 26668, 38323, 32913, 29732
-    ]
-    hh_ids = [
-        42320, 40905, 37258, 42575, 17844, 20778, 1238, 15708, 10937, 15395, 27036, 10371, 37196,
-        5911, 27414, 28515, 38921, 20961, 7466, 36604, 11338, 1873, 11137, 34097, 6937, 13097
-    ]
-    # fmt: on
-    hh = helpful_data()
-    pairs = [data[i] for i in orpo_ids]
-    pairs.extend({s: parse_dialogue(hh[i][s]) for s in ("chosen", "rejected")} for i in hh_ids)
-    rows = [encode_pair(tokenizer, pair) for pair in pairs]
-    if any(row is None for row in rows):
-        raise ValueError("A pinned row exceeds the token limits")
-    rows.sort(
-        key=lambda r: max(len(r["chosen_input_ids"]), len(r["rejected_input_ids"])), reverse=True
-    )
-    return Dataset.from_list(rows)
+    # Reserve the benchmark's first 80 ORPO and 20 Anthropic prompts for evaluation.
+    seen, rows = set(), []
+    for source, reserve, count in ((data, 80, 800), (helpful_data(), 20, 200)):
+        selected = 0
+        for pair in source.shuffle(seed=42):
+            if isinstance(pair["chosen"], str):
+                pair = {key: parse_dialogue(pair[key]) for key in ("chosen", "rejected")}
+            row = encode_pair(tokenizer, pair)
+            if row is None:
+                continue
+            key = tuple(
+                (m["role"], " ".join(m["content"].casefold().split())) for m in pair["chosen"][:-1]
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            selected += 1
+            if selected > reserve:
+                rows.append(row)
+            if selected == reserve + count:
+                break
+        else:
+            raise ValueError("Insufficient eligible preference pairs")
+
+    # Match the benchmark's tie order and shuffle complete optimizer updates.
+    random.Random(42).shuffle(rows)
+    rows.sort(key=lambda r: max(len(r["chosen_input_ids"]), len(r["rejected_input_ids"])))
+    groups = [rows[i : i + 20] for i in range(0, len(rows), 20)]
+    random.Random(42).shuffle(groups)
+    return Dataset.from_list([row for group in groups for row in group])
+
+
+def gpu_settings(name):
+    if "H100 80GB HBM3" in name or "H100 SXM" in name:
+        return 2, True
+    if "B300" in name:
+        return 5, False
+    raise ValueError(f"Expected one H100 SXM or B300, found {name}")
+
+
+class Timer(TrainerCallback):
+    def on_step_end(self, args, state, control, **kwargs):
+        if state.global_step == 1:
+            torch.cuda.synchronize()
+            self.start = time.perf_counter()
+        elif state.global_step == state.max_steps:
+            torch.cuda.synchronize()
+            self.seconds = time.perf_counter() - self.start
 
 
 def main():
     set_seed(42)
-    if torch.cuda.device_count() != 1 or torch.cuda.get_device_capability() < (8, 9):
-        raise RuntimeError("Make exactly one FP8-capable CUDA GPU visible")
-    print(torch.cuda.get_device_name(), torch.__version__, torch.version.cuda)
+    if torch.cuda.device_count() != 1:
+        raise RuntimeError("Make exactly one GPU visible")
+    gpu = torch.cuda.get_device_name()
+    batch, checkpointing = gpu_settings(gpu)
+    print(f"{gpu}: batch={batch}, accumulation={20 // batch}, checkpointing={checkpointing}")
+    output = Path("outputs/adapter")
+    if output.exists():
+        raise FileExistsError("Move outputs/adapter before starting another run")
     tokenizer, data = load_inputs()
     train = training_pairs(tokenizer, data)
+    lengths = [len(r["chosen_input_ids"]) + len(r["rejected_input_ids"]) for r in train]
+    if (sum(lengths), sum(lengths[20:])) != (707841, 694949):
+        raise ValueError("Token counts differ from the pinned benchmark")
     model = Qwen4MoeForConditionalGeneration.from_pretrained(
         MODEL,
         revision=MODEL_REVISION,
@@ -179,32 +235,40 @@ def main():
         args=ORPOConfig(
             output_dir="outputs",
             seed=42,
-            per_device_train_batch_size=8,
-            auto_find_batch_size=True,
+            per_device_train_batch_size=batch,
             train_sampling_strategy="sequential",
             learning_rate=2e-6,
             max_length=MAX_LENGTH,
             beta=0.1,
             disable_dropout=False,
             bf16=True,
-            activation_checkpointing=True,
+            activation_checkpointing=checkpointing,
             optim="adamw_torch",
             remove_unused_columns=False,
             logging_nan_inf_filter=False,
             save_strategy="no",
             report_to="none",
-            num_train_epochs=1,
-            gradient_accumulation_steps=4,
-            warmup_steps=1,
+            max_steps=50,
+            gradient_accumulation_steps=20 // batch,
+            warmup_steps=2,
             lr_scheduler_type="linear",
             logging_steps=1,
         ),
     )
+    timer = Timer()
+    trainer.add_callback(timer)
+    torch.cuda.synchronize()
+    start = time.perf_counter()
     result = trainer.train()
-    if not math.isfinite(result.training_loss):
-        raise RuntimeError("Training returned a nonfinite loss")
-    print(f"Trained 128 pairs with a per-device batch size of {trainer.state.train_batch_size}")
-    trainer.model.save_pretrained("outputs/adapter", save_embedding_layers=False)
+    torch.cuda.synchronize()
+    elapsed = time.perf_counter() - start
+    if result.global_step != 50 or not math.isfinite(result.training_loss):
+        raise RuntimeError("Incomplete run or nonfinite training loss")
+    if not all(torch.isfinite(p).all() for p in trainer.model.parameters() if p.requires_grad):
+        raise RuntimeError("Nonfinite adapter weights")
+    trainer.model.save_pretrained(output, save_embedding_layers=False)
+    print(f"Trained 1,000 pairs in {elapsed:.2f} s. Saved {output}")
+    print(f"Updates 2–50: {timer.seconds:.2f} s, {sum(lengths[20:]) / timer.seconds:,.0f} tokens/s")
 
 
 if __name__ == "__main__":

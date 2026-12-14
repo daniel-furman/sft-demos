@@ -155,7 +155,6 @@ class MixedPairs:
     def select(self, preset):
         quotas = {
             "holdout": (80, 20),
-            "example": (102, 26),
             "full": (800, 200),
             "featured": (8000, 2000),
             "smoke": (1, 1),

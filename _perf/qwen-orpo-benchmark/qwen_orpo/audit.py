@@ -21,7 +21,6 @@ def audit(pool, output):
     for name, size, hh in (
         ("holdout", 100, 20),
         ("smoke", 2, 1),
-        ("example", 128, 26),
         ("micro", 100, 20),
         ("full", 1000, 200),
         ("history", 500, 100),

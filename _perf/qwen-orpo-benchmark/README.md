@@ -6,7 +6,7 @@ at 33% lower estimated GPU cost** ($0.53 versus $0.79). At one pair per
 forward pass, the H100 cost less.
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
-**180 GB of container disk** · [Three-file training example](examples/)
+**180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
 
 We fine-tuned [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
 on 1,000 preference pairs with Odds Ratio Preference Optimization (ORPO).
@@ -22,11 +22,11 @@ parameters in rank-16 LoRA adapters on the attention layers.
 | 3,759-token branch, one update | Out of memory | 82.16 GiB |
 | 8,516-token branch, one update | Out of memory | 116.26 GiB |
 | Largest tested batch, up to 1,024 tokens per branch | 2 pairs | 22 pairs |
-| Standalone example, automatic batch starting at 8 | 2 pairs | 8 pairs |
 
 Peak allocation is PyTorch’s maximum during the update. The two long pairs
 come from ORPO-DPO-Mix. The batch probe uses the mixed training sample.
-The standalone demo caps its search at eight. These limits apply to this recipe.
+The [standalone example](examples/) uses the tuned batches of two and five
+pairs. These limits apply to this recipe.
 
 ## Sustained throughput and cost
 
@@ -143,7 +143,8 @@ export PYTORCH_ALLOC_CONF=expandable_segments:True
 
 Run the commands below from `_perf/qwen-orpo-benchmark/`. Python loads
 [the benchmark package](qwen_orpo/) directly from this directory.
-The [standalone example](examples/) runs independently. The
+The [three-file example](examples/) runs the tuned 1,000-pair training
+without the evaluation suite. The
 [CPU tests](tests/) use the same pinned tokenizer and input data.
 
 ## Verify one training step

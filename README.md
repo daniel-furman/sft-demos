@@ -31,7 +31,7 @@ memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
 We’re training a separate [10,000-pair Qwen4 adapter](_perf/qwen-orpo-benchmark/#train-on-longer-conversations)
 on conversations of up to 4,096 tokens per branch.
 
-[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Try the three-file example](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
+[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
 
 Set the container disk to **180 GB**. RunPod provided compute credits.
 

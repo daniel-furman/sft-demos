@@ -1,9 +1,9 @@
 # Fine-tune Qwen4 on one RunPod GPU
 
 Train a LoRA adapter for [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-on 128 preference pairs. The script picks a batch size for your GPU and
-saves the adapter locally. You can run it without Hugging Face or
-Weights & Biases credentials.
+on 1,000 preference pairs. The script detects your GPU, selects the tuned
+settings below and saves the adapter locally. You can run it without
+Hugging Face or Weights & Biases credentials.
 
 ## Run the example
 
@@ -12,15 +12,15 @@ with **one H100 SXM or B300** and a driver that supports CUDA 13.2.
 Set **container disk to 180 GB**. The first run downloads about 60 GB
 of weights, more than the default 50 GB disk can hold.
 
-Open a terminal on the Pod. If you already have [train.py](train.py) and
-[requirements.txt](requirements.txt), open their directory and skip this
-first block.
+Open a terminal in the directory containing [train.py](train.py) and
+[requirements.txt](requirements.txt). To get a copy from GitHub, run
+these commands on the Pod.
 
 ```bash
-mkdir qwen4-orpo && cd qwen4-orpo
-src=https://raw.githubusercontent.com/daniel-furman/sft-demos/da0d28809b72a4cd9d77fd3bbb17695df31587e1/_perf/qwen-orpo-benchmark/examples
-curl -fLO "$src/train.py"
-curl -fLO "$src/requirements.txt"
+git clone --depth 1 --branch drf/b300-perf-runpod --sparse https://github.com/daniel-furman/sft-demos.git
+cd sft-demos
+git sparse-checkout set _perf/qwen-orpo-benchmark/examples
+cd _perf/qwen-orpo-benchmark/examples
 ```
 
 Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to install
@@ -33,73 +33,55 @@ export PYTORCH_ALLOC_CONF=expandable_segments:True
 .venv/bin/python -u train.py
 ```
 
-The script prints `Trained 128 pairs` and the batch size **before** it
-saves the adapter. Wait for the command to finish, then check for both files.
+Look for `Trained 1,000 pairs` and the throughput for updates 2–50.
+Copy `outputs/adapter/` off the Pod before stopping it. The directory
+contains the adapter weights and configuration. Use the same Qwen4
+base model to load them.
 
-```bash
-ls -lh outputs/adapter/{adapter_config.json,adapter_model.safetensors}
-```
+## What changes between GPUs?
 
-Copy `outputs/adapter/` off the Pod, then stop the Pod. To use the adapter,
-load it with the same Qwen4 base model.
+Both GPUs make **50 updates of 20 pairs** in the same order. The H100
+saves memory by recomputing intermediate results during backpropagation.
+The B300 keeps those results in memory and processes more pairs at once.
 
-## What did the 128-pair run cost?
+| GPU | Pairs per pass | Passes per update | Activation checkpointing |
+|---|---:|---:|---|
+| H100 SXM 80 GB | 2 | 10 | On |
+| B300 288 GB | 5 | 4 | Off |
 
-The H100 cost about half as much as the B300 for this example. Training
-took just over two minutes on each GPU. We ran a short training check
-first, so a fresh Pod may take longer.
+The script uses fixed settings for each GPU. If you run out of memory,
+check that you selected the right GPU and that no other process is using it.
 
-| GPU | Pairs per pass | Updates | Training time | Est. GPU cost |
+## How much does training cost?
+
+In the [full benchmark](https://github.com/daniel-furman/sft-demos/tree/drf/b300-perf-runpod/_perf/qwen-orpo-benchmark),
+the H100 cost less at one pair per pass. With the settings above, the
+B300 delivered **3.15× the sustained throughput at 33% lower estimated
+GPU cost**. We ran each setting once per GPU.
+
+| GPU | All 50 updates | Est. training cost | Tokens/s, updates 2–50 | Est. cost, updates 2–50 |
 |---|---:|---:|---:|---:|
-| H100 SXM 80 GB | 2 | 16 | 139.4 s | $0.17 |
-| B300 288 GB | 8 | 4 | 131.0 s | $0.34 |
+| H100 SXM | 732.52 s | $0.89 | 1,067 | $0.79 |
+| B300 | 220.91 s | $0.57 | 3,361 | $0.53 |
 
-We multiplied the training time reported by Transformers by each GPU’s
-hourly rate ($4.39 for the H100 and $9.29 for the B300). Your Pod bill also
-depends on setup time, downloads, batch retries and storage. We reloaded
-both adapters on GPU and verified all 200 tensors in each.
-
-### Why did the H100 make four times as many updates?
-
-Transformers tried the eight longest pairs first. The B300 fit all eight.
-The H100 ran out of memory and retried with smaller batches until two fit.
-
-The trainer combines four passes per update. That works out to eight pairs
-per update on the H100 and 32 on the B300. Both GPUs saw all 128 pairs,
-so the H100 made 16 updates and the B300 made four.
-
-**If you run out of memory after an update**, the script stops. Lower
-`per_device_train_batch_size` in `ORPOConfig` and restart from the base
-model in a fresh directory.
+The first update took 81.40 seconds on a fresh H100 session and 14.13
+seconds in a reused B300 container. Compare the last two columns for the
+same 694,949 tokens after that first update. We estimated GPU cost at
+$4.39/hour for the H100 and $9.29/hour for the B300. Setup, evaluation,
+export and storage fall outside these estimates.
 
 ## What does the script train?
 
-Each pair contains a prompt, a preferred answer and a rejected answer.
+Each prompt comes with a preferred answer and a rejected answer.
 Odds Ratio Preference Optimization (ORPO) trains Qwen4 to favor the
 preferred answer. Only the rank-16 LoRA adapter on the attention layers
 changes. The base weights stay frozen.
 
-The script makes one pass through 102 pairs from
-[ORPO-DPO-Mix](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
-and 26 from [Anthropic helpful-base](https://huggingface.co/datasets/Anthropic/hh-rlhf).
-It pins the datasets, model weights and [Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8).
-
-## When did the B300 cost less?
-
-For a fair speed comparison, we ran a **separate 1,000-pair benchmark**
-with the same examples and update count on both GPUs. At one pair per
-pass, the H100 cost less. Tuning reversed the result.
-
-The B300 kept intermediate results in memory and processed five pairs
-per pass. The H100 recomputed those results to save memory and processed
-two. Both made 50 updates of 20 pairs.
-
-We excluded the first update because the H100 started fresh and the B300
-reused a container. Over the remaining 694,949 tokens, the B300 delivered
-**3.15× the throughput at 33% lower estimated GPU cost** ($0.53 versus
-$0.79). Neither tuned run clearly reduced loss on 100 held-out prompts.
-
-[Reproduce the comparison and see the full results](https://github.com/daniel-furman/sft-demos/tree/da0d28809b72a4cd9d77fd3bbb17695df31587e1/_perf/qwen-orpo-benchmark).
+The script uses 800 pairs from [ORPO-DPO-Mix](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
+and 200 from [Anthropic helpful-base](https://huggingface.co/datasets/Anthropic/hh-rlhf).
+It uses the same pinned [Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8)
+and training order as the benchmark. The full benchmark also evaluates
+100 held-out prompts. Neither tuned run clearly reduced loss on that set.
 
 ## Coming soon · A 10,000-pair adapter
 

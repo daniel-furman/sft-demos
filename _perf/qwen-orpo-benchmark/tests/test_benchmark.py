@@ -10,13 +10,15 @@ import torch
 from transformers import LlamaConfig, LlamaForCausalLM
 from trl.experimental.orpo import ORPOConfig
 
+from examples.train import QwenORPOTrainer as ExampleTrainer
 from examples.train import encode_pair as example_pair
-from examples.train import training_pairs
+from examples.train import gpu_settings, training_pairs
 from qwen_orpo.benchmark import Timer, count_tokens, main, warm_metrics
 from qwen_orpo.data import (
     MixedPairs,
     eligible,
     encode_pair,
+    group_by_length,
     load_inputs,
     parse_dialogue,
 )
@@ -129,13 +131,16 @@ class DataTest(unittest.TestCase):
         self.assertEqual(eligible(self.tokenizer, pair), (None, "empty_answer"))
 
     def test_standalone_mix(self):
-        expected, _ = self.pool.select("example")
+        self.assertEqual(gpu_settings("NVIDIA H100 80GB HBM3"), (2, True))
+        self.assertEqual(gpu_settings("NVIDIA B300 SXM6 PC"), (5, False))
+        with self.assertRaises(ValueError):
+            gpu_settings("NVIDIA H100 PCIe")
+        expected, _ = self.pool.select("full")
         actual = training_pairs(self.tokenizer, self.pool.sources["orpo"])
-        self.assertEqual(len(actual), 128)
-        by_prompt = {tuple(r["prompt_input_ids"]): r for r in actual}
-        for row in expected:
-            row.pop("pair_id")
-            self.assertEqual(row, by_prompt[tuple(row["prompt_input_ids"])])
+        ordered = group_by_length(expected, 20).remove_columns("pair_id")
+        self.assertEqual(len(actual), 1000)
+        for i, (row, reference) in enumerate(zip(actual, ordered, strict=True)):
+            self.assertTrue(row == reference, f"Mismatch at tuned pair {i}")
 
     def test_microbatch_weighting(self):
         trainer = self.trainer
@@ -150,7 +155,7 @@ class DataTest(unittest.TestCase):
             logits = trainer.model(input_ids=ids).logits[0, :-1].float()
             return -torch.nn.functional.cross_entropy(logits, batch[side + "_labels"][0, 1:])
 
-        def gradients(size, oracle=False):
+        def gradients(size, oracle=False, trainer=trainer):
             trainer.model.zero_grad()
             total = 0
             for i in range(0, 4, size):
@@ -177,6 +182,14 @@ class DataTest(unittest.TestCase):
 
         standard = gradients(1)
         torch.testing.assert_close(standard, gradients(4), atol=1e-5, rtol=1e-5)
+        example = ExampleTrainer(
+            model=trainer.model,
+            processing_class=self.tokenizer,
+            train_dataset=trainer.train_dataset.select(range(4)),
+            args=trainer.args,
+        )
+        example.padding_value = 0
+        torch.testing.assert_close(standard, gradients(2, trainer=example), atol=1e-5, rtol=1e-5)
         self.addCleanup(setattr, trainer, "answer_only", False)
         trainer.answer_only = True
         answer = gradients(1)
