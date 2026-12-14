@@ -15,20 +15,23 @@ can change which answer a reader prefers.
 
 ## Qwen4 ORPO on RunPod
 
-The benchmark trains Qwen4 LoRA adapters on 1,000 preference pairs using
-Odds Ratio Preference Optimization (ORPO). At one pair per forward pass,
-the H100 SXM cost less. After tuning batch size and activation
-checkpointing, the B300 delivered **3.15× the throughput at 33% lower
-estimated GPU cost** over updates 2–50 (694,949 tokens).
+In the [sft-demos benchmark](_perf/qwen-orpo-benchmark/), the tuned B300
+delivered **3.15× the throughput at 33% lower estimated GPU cost** than
+the H100 SXM over updates 2–50 (694,949 tokens). Both GPUs fine-tuned
+Qwen4 on 1,000 preference pairs using Odds Ratio Preference Optimization (ORPO).
+
+In the [standalone rerun](_perf/qwen-orpo-benchmark/examples/#how-did-the-standalone-script-compare)
+with fresh containers, the B300 delivered 2.52× the throughput at 16% lower
+estimated GPU cost over updates 2–50. Including the first update, the H100
+cost less ($1.07 versus $1.23).
+
+The original benchmark used a restarted H100 Pod and a reused B300
+container for the tuned runs. At one pair per pass, the H100 cost less.
 
 | Training window | H100 SXM 80 GB | B300 288 GB |
 |---|---:|---:|
 | Tuned, updates 2–50 | 1,067 tokens/s · $0.79 | 3,361 tokens/s · $0.53 |
 | Fixed, updates 2–250 | 716 tokens/s · $1.20 | 963 tokens/s · $1.89 |
-
-The tuned runs used a restarted H100 Pod and a reused B300 container.
-In a [separate test with fresh containers](_perf/qwen-orpo-benchmark/examples/#how-did-the-standalone-script-compare),
-the B300 cost 16% less over updates 2–50. The H100 cost less for all 50.
 
 The B300 also handled an 8,516-token conversation and answer that
 exhausted the H100’s memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
