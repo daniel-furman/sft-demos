@@ -1,7 +1,8 @@
 # Fine-tune Qwen4 on one RunPod GPU
 
 Train a LoRA adapter for [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-on 1,000 preference pairs. The script detects your GPU, selects the tuned
+on 1,000 preference pairs. Each prompt and answer together fit within
+1,024 tokens. The script detects your GPU, selects the tuned
 settings below and saves the adapter locally. You can run it without
 Hugging Face or Weights & Biases credentials.
 
@@ -17,10 +18,10 @@ Open a terminal in the directory containing [train.py](train.py) and
 these commands on the Pod.
 
 ```bash
-git clone --depth 1 --branch drf/b300-perf-runpod --sparse https://github.com/daniel-furman/sft-demos.git
-cd sft-demos
-git sparse-checkout set _perf/qwen-orpo-benchmark/examples
-cd _perf/qwen-orpo-benchmark/examples
+mkdir qwen4-orpo && cd qwen4-orpo
+src=https://raw.githubusercontent.com/daniel-furman/sft-demos/3c78004027d95d4d3213f506143ded10348bccd7/_perf/qwen-orpo-benchmark/examples
+curl -fLO "$src/train.py"
+curl -fLO "$src/requirements.txt"
 ```
 
 Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to install
@@ -52,23 +53,48 @@ The B300 keeps those results in memory and processes more pairs at once.
 The script uses fixed settings for each GPU. If you run out of memory,
 check that you selected the right GPU and that no other process is using it.
 
-## How much does training cost?
+## What did it cost to train on 1,000 pairs?
 
-In the [full benchmark](https://github.com/daniel-furman/sft-demos/tree/drf/b300-perf-runpod/_perf/qwen-orpo-benchmark),
-the H100 cost less at one pair per pass. With the settings above, the
-B300 delivered **3.15× the sustained throughput at 33% lower estimated
-GPU cost**. We ran each setting once per GPU.
+In the [original sft-demos benchmark](https://github.com/daniel-furman/sft-demos/tree/3c78004027d95d4d3213f506143ded10348bccd7/_perf/qwen-orpo-benchmark),
+training cost an estimated **$0.57 on the B300 and $0.89 on the H100 SXM**.
+The B300 cost more than twice as much per hour, but it finished in
+under four minutes. The H100 took just over twelve.
 
-| GPU | All 50 updates | Est. training cost | Tokens/s, updates 2–50 | Est. cost, updates 2–50 |
-|---|---:|---:|---:|---:|
-| H100 SXM | 732.52 s | $0.89 | 1,067 | $0.79 |
-| B300 | 220.91 s | $0.57 | 3,361 | $0.53 |
+| Measure | H100 SXM | B300 |
+|---|---:|---:|
+| Hourly GPU rate | $4.39 | $9.29 |
+| Training time | 732.52 s | 220.91 s |
+| Estimated training cost | $0.89 | $0.57 |
+| Tokens per second, updates 2–50 | 1,067 | 3,361 |
+| Estimated cost, updates 2–50 | $0.79 | $0.53 |
 
-The first update took 81.40 seconds on a fresh H100 session and 14.13
-seconds in a reused B300 container. Compare the last two columns for the
-same 694,949 tokens after that first update. We estimated GPU cost at
-$4.39/hour for the H100 and $9.29/hour for the B300. Setup, evaluation,
-export and storage fall outside these estimates.
+**Why exclude the first update when comparing speed?** It took 81.40
+seconds on a restarted H100 Pod and 14.13 seconds in a reused B300
+container. Over the remaining 694,949 tokens, the B300 processed
+**3.15× as many tokens per second at 33% lower estimated GPU cost**.
+
+At one pair per forward pass, the H100 cost less. Each setting ran
+once per GPU. All cost estimates exclude setup, evaluation, export and storage.
+
+## How did the standalone script compare?
+
+Each GPU ran `train.py` once in a fresh container. **The B300 finished
+sooner, but the H100 cost less for all 50 updates.** The B300 saved 16%
+over updates 2–50, down from 33% in the original benchmark.
+
+| Standalone run | H100 SXM | B300 |
+|---|---:|---:|
+| Training time | 877.20 s | 476.33 s |
+| Estimated training cost | $1.07 | $1.23 |
+| Tokens per second, updates 2–50 | 988 | 2,487 |
+| Estimated cost, updates 2–50 | $0.86 | $0.72 |
+
+The first update took 173.91 seconds on the H100 and 196.93 seconds on
+the B300. A few later updates also took longer than in the original runs.
+The logs don’t show why. Allow extra time for a fresh Pod.
+
+Both runs completed 50 updates with finite losses. All 200 tensors
+matched after each adapter reloaded on its GPU.
 
 ## What does the script train?
 
@@ -83,11 +109,12 @@ It uses the same pinned [Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-
 and training order as the benchmark. The full benchmark also evaluates
 100 held-out prompts. Neither tuned run clearly reduced loss on that set.
 
-## Coming soon · A 10,000-pair adapter
+## Try the 10,000-pair adapter
 
-We’ll share a separate Qwen4 LoRA adapter trained on one B300 with
-conversations up to 4,096 tokens per branch. The Hugging Face model card
-will include loading instructions, measured training cost, evaluation
-results and three unedited replies.
+[Download the Qwen4 LoRA adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K)
+to try it without training. This separate run used one B300 and allowed
+4,096 tokens for the prompt and one answer combined. The model card
+includes loading instructions, a loss curve and [three sample replies](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K#three-sample-replies).
+Each prompt ran five times at high reasoning effort.
 
 [Daniel Furman](https://github.com/daniel-furman) · RunPod provided compute credits.

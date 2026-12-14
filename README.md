@@ -9,27 +9,33 @@
 This repo shows how to fine-tune large language models (LLMs) like
 [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) and
 Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B).
-Most demos focus on short-form instruction following. Our latest Qwen4
+Most demos focus on short-form instruction following. The Qwen4
 example also covers multi-turn conversations, where earlier messages
 can change which answer a reader prefers.
 
 ## Qwen4 ORPO on RunPod
 
-We trained Qwen4 LoRA adapters on the same 1,000 preference pairs using
+The benchmark trains Qwen4 LoRA adapters on 1,000 preference pairs using
 Odds Ratio Preference Optimization (ORPO). At one pair per forward pass,
-the H100 SXM cost less. When we tuned the batch size for each GPU, the
-B300 delivered **3.15× the sustained throughput at 33% lower estimated
-GPU cost** over the same 694,949 tokens.
+the H100 SXM cost less. After tuning batch size and activation
+checkpointing, the B300 delivered **3.15× the throughput at 33% lower
+estimated GPU cost** over updates 2–50 (694,949 tokens).
 
 | Training window | H100 SXM 80 GB | B300 288 GB |
 |---|---:|---:|
 | Tuned, updates 2–50 | 1,067 tokens/s · $0.79 | 3,361 tokens/s · $0.53 |
 | Fixed, updates 2–250 | 716 tokens/s · $1.20 | 963 tokens/s · $1.89 |
 
-The B300 also handled an 8,516-token branch that exhausted the H100’s
-memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
-We’re training a separate [10,000-pair Qwen4 adapter](_perf/qwen-orpo-benchmark/#train-on-longer-conversations)
-on conversations of up to 4,096 tokens per branch.
+The tuned runs used a restarted H100 Pod and a reused B300 container.
+In a [separate test with fresh containers](_perf/qwen-orpo-benchmark/examples/#how-did-the-standalone-script-compare),
+the B300 cost 16% less over updates 2–50. The H100 cost less for all 50.
+
+The B300 also handled an 8,516-token conversation and answer that
+exhausted the H100’s memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
+
+A separate [10,000-pair Qwen4 adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K)
+trained on one B300 with up to 4,096 tokens per prompt and answer combined.
+On the same 100 prompts, loss fell from 2.597 to 1.284 and preference accuracy stayed at 66%.
 
 [Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
 
