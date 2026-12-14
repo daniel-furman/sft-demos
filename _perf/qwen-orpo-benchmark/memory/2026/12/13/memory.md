@@ -1,6 +1,6 @@
 # Qwen4 ORPO on RunPod · December 13, 2026
 
-I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 and ran a fresh H100 SXM baseline against one B300. To control for container reuse, each GPU ran the same standalone script once in a fresh container. Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost**. The H100 cost less for all 50 updates ($1.07 versus $1.23).
+I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 and ran a fresh H100 SXM baseline against one B300. To control for container reuse, each GPU ran the same standalone script once in a fresh container. Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**.
 
 [Benchmark and results](../../../../README.md) · [Three-file example](../../../../examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) · [PR #33](https://github.com/daniel-furman/sft-demos/pull/33)
 

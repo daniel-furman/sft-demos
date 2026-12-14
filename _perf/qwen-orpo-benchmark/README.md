@@ -3,8 +3,8 @@
 Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
 
 Over updates 2–50 (694,949 tokens), the B300 delivered **2.52× the
-throughput at 16% lower estimated GPU cost** than the H100 SXM.
-[See the timing method and full training cost](#training-cost-in-fresh-containers).
+throughput at 16% lower estimated GPU cost per token** than the H100 SXM.
+[See the timing method and full training times](#training-cost-in-fresh-containers).
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
@@ -45,7 +45,8 @@ in memory and processed five.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300.
+The comparison excludes the first optimizer update to reduce the effect of initialization and compilation.
+Across all 50 updates, training took 877.20 seconds on the H100 and 476.33 seconds on the B300.
 
 The table covers training only. Including Pod setup, downloads and export,
 the H100 session lasted 1,404 seconds (estimated $1.71) and the B300
