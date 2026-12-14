@@ -11,7 +11,7 @@ This repo shows how to fine-tune large language models (LLMs) like
 Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B).
 Most demos focus on short-form instruction following. The Qwen4
 example also covers multi-turn conversations, where earlier messages
-can change which answer a reader prefers.
+provide important context.
 
 ## Qwen4 ORPO on RunPod
 
