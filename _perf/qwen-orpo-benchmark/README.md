@@ -2,10 +2,9 @@
 
 Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
 
-With both GPUs starting in fresh containers, the B300 delivered
-**2.52× the throughput at 16% lower estimated GPU cost** than the H100 SXM
-over updates 2–50 (694,949 tokens). **The H100 cost less for all 50 updates**
-($1.07 versus $1.23).
+Over updates 2–50 (694,949 tokens), the B300 delivered **2.52× the
+throughput at 16% lower estimated GPU cost** than the H100 SXM.
+[See the timing method and full training cost](#training-cost-in-fresh-containers).
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
@@ -15,7 +14,7 @@ on 1,000 preference pairs with Odds Ratio Preference Optimization (ORPO).
 The rank-16 LoRA adapters added 11.3 million trainable parameters to
 the attention layers. The FP8 experts stayed frozen. Both GPUs used BF16 compute.
 
-[Set up a Pod](#set-up-the-pod) · [Repeat the tuned runs](#train-on-1000-pairs-with-tuned-batches) · [Check model quality](#did-the-adapter-improve)
+[Set up a Pod](#set-up-the-pod) · [Train and evaluate adapters](#train-on-1000-pairs-with-tuned-batches) · [Check model quality](#did-the-adapter-improve)
 
 ## What fits on one GPU?
 
@@ -33,41 +32,32 @@ pairs. These limits apply to this recipe.
 
 ## Training cost in fresh containers
 
-To control for container reuse, both GPUs started in fresh containers.
-Each ran the same `examples/train.py` once. Both processed the same
-1,000 pairs in the same order, with 50 updates of 20 pairs. The H100
-recomputed activations and processed two pairs per pass. The B300 kept
-activations in memory and processed five.
+Each GPU ran [`examples/train.py`](examples/train.py) once in a fresh
+container to control for prior use. Both processed the same 1,000 pairs
+in the same order, with 50 updates of 20 pairs. The H100 recomputed
+activations and processed two pairs per pass. The B300 kept activations
+in memory and processed five.
 
-| Measure | H100 SXM | B300 |
+| Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
 | Hourly GPU rate | $4.39 | $9.29 |
-| Seconds, updates 2–50 | 703.29 | 279.40 |
-| Tokens/s, updates 2–50 | 988 | 2,487 |
-| Est. GPU cost, updates 2–50 | $0.86 | $0.72 |
-| Seconds, all 50 updates | 877.20 | 476.33 |
-| Est. GPU cost, all 50 updates | $1.07 | $1.23 |
+| Training time | 703.29 s | 279.40 s |
+| Tokens/s | 988 | 2,487 |
+| Est. GPU cost | $0.86 | $0.72 |
 
-The first update took about 174 seconds on the H100 and 197 on the B300.
-At $9.29/hour versus $4.39/hour, the B300 needed 2.12× the throughput to
-break even. It cleared that threshold after update one. Across all
-707,841 tokens, the B300 delivered 1.84× the throughput.
+The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300.
 
-The table covers training only. Including setup, downloads and export,
-the Pod sessions lasted 1,404 seconds on the H100 (estimated $1.71) and
-808 seconds on the B300 ($2.09). Both estimates exclude storage.
+The table covers training only. Including Pod setup, downloads and export,
+the H100 session lasted 1,404 seconds (estimated $1.71) and the B300
+session lasted 808 seconds ($2.09). Estimates exclude storage.
 
-Both runs completed 50 finite updates
-and matched all 200 adapter tensors on GPU reload. One run per GPU leaves
-run-to-run variation unknown.
+Both runs completed 50 finite updates and matched all 200 adapter tensors
+on GPU reload. One run per GPU leaves run-to-run variation unknown.
 
-Excluding update one doesn’t remove every slowdown. The H100 took about
-108 seconds on update six. Compilation may have contributed, but the
-logs don’t record kernel cache hits or compilation time.
-
-As a cross-check, updates 21–50 took about 347 seconds on the H100 and
-137 on the B300 (2.53× throughput). These estimates use whole-second
-progress logs from the same run.
+**Timing check.** Update six took about 108 seconds on the H100. The logs
+don’t separate compilation from computation. Over updates 21–50, the
+progress logs show about 347 seconds on the H100 and 137 on the B300
+(2.53× throughput).
 
 ## Did the adapter improve?
 

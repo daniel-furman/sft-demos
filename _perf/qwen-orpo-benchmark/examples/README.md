@@ -52,7 +52,7 @@ The B300 keeps those results in memory and processes more pairs at once.
 | H100 SXM 80 GB | 2 | 10 | On |
 | B300 288 GB | 5 | 4 | Off |
 
-The script uses fixed settings for each GPU. If you run out of memory,
+The script selects these settings by GPU model. If you run out of memory,
 check that you selected the right GPU and that no other process is using it.
 
 ## What did it cost to train on 1,000 pairs?
@@ -60,23 +60,15 @@ check that you selected the right GPU and that no other process is using it.
 To control for container reuse, each GPU ran this script once in a fresh
 container. Over updates 2–50 (694,949 tokens), the B300 delivered
 **2.52× the throughput at 16% lower estimated GPU cost** than the H100 SXM.
-**The H100 cost less for all 50 updates.**
 
-| Measure | H100 SXM | B300 |
+| Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
 | Hourly GPU rate | $4.39 | $9.29 |
-| Seconds, updates 2–50 | 703.29 | 279.40 |
-| Tokens/s, updates 2–50 | 988 | 2,487 |
-| Est. GPU cost, updates 2–50 | $0.86 | $0.72 |
-| Seconds, all 50 updates | 877.20 | 476.33 |
-| Est. GPU cost, all 50 updates | $1.07 | $1.23 |
+| Training time | 703.29 s | 279.40 s |
+| Tokens/s | 988 | 2,487 |
+| Est. GPU cost | $0.86 | $0.72 |
 
-The first update took about 174 seconds on the H100 and 197 on the B300.
-The B300 finished sooner overall, but its higher hourly rate put the full
-run above the H100’s cost. Estimates exclude setup, export and storage.
-
-Fresh containers control for prior use. Compilation can still occur
-after update one. The logs don’t measure compilation time separately.
+The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300. Estimates exclude Pod setup, export and storage.
 
 ## What does the script train?
 
@@ -88,8 +80,8 @@ changes. The base weights stay frozen.
 The script uses 800 pairs from [ORPO-DPO-Mix](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
 and 200 from [Anthropic helpful-base](https://huggingface.co/datasets/Anthropic/hh-rlhf).
 It uses the same pinned [Qwen tokenizer code](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8)
-and training order as the benchmark. The full benchmark also evaluates
-100 held-out prompts. Neither tuned run clearly reduced loss on that set.
+and training order as the benchmark. Separate evaluation runs with these
+settings showed no clear loss reduction on 100 held-out prompts.
 
 ## Try the 10,000-pair adapter
 

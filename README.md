@@ -20,18 +20,19 @@ Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H1
 Both GPUs started in fresh containers and ran the [same script](_perf/qwen-orpo-benchmark/examples/)
 on 1,000 Qwen4 preference pairs in the same order. Over updates 2–50,
 the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost**
-than the H100 SXM. **The H100 cost less for all 50 updates.**
+than the H100 SXM.
 
-| Training window | H100 SXM 80 GB | B300 288 GB |
+| Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
-| Updates 2–50 (694,949 tokens) | 988 tokens/s · $0.86 | 2,487 tokens/s · $0.72 |
-| All 50 updates (707,841 tokens) | 877.20 s · $1.07 | 476.33 s · $1.23 |
+| Hourly GPU rate | $4.39 | $9.29 |
+| Training time | 703.29 s | 279.40 s |
+| Tokens/s | 988 | 2,487 |
+| Est. GPU cost | $0.86 | $0.72 |
 
-Each GPU ran once. The first update took longer on the B300, which
-also cost more per hour. Estimates exclude setup, evaluation and storage.
+The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300.
 
-The B300 also handled an 8,516-token conversation and answer that
-exhausted the H100’s memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
+In a separate memory test, the B300 completed an update on an 8,516-token
+conversation and answer. The H100 ran out of memory.
 
 A separate [10,000-pair Qwen4 adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K)
 trained on one B300 with up to 4,096 tokens per prompt and answer combined.
