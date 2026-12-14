@@ -45,8 +45,10 @@ in memory and processed five.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The comparison excludes the first optimizer update to reduce the effect of initialization and compilation.
-Across all 50 updates, training took 877.20 seconds on the H100 and 476.33 seconds on the B300.
+The first optimizer update can include initialization and kernel compilation.
+The table excludes it to better estimate sustained throughput.
+Including that update, training took 877.20 seconds on the H100 and 476.33 seconds on the B300.
+That gives the B300 **1.84× the throughput across all 50 updates**.
 
 The table covers training only. Including Pod setup, downloads and export,
 the H100 session lasted 1,404 seconds (estimated $1.71) and the B300
