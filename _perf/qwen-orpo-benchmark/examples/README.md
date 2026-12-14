@@ -55,11 +55,11 @@ The B300 keeps those results in memory and processes more pairs at once.
 The script selects these settings by GPU model. If you run out of memory,
 check that you selected the right GPU and that no other process is using it.
 
-## What did it cost to train on 1,000 pairs?
+## Throughput and cost after the first update
 
 To control for container reuse, each GPU ran this script once in a fresh
 container. Over updates 2–50 (694,949 tokens), the B300 delivered
-**2.52× the throughput at 16% lower estimated GPU cost** than the H100 SXM.
+**2.52× the throughput at 16% lower estimated GPU cost per token** than the H100 SXM.
 
 | Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
@@ -68,7 +68,7 @@ container. Over updates 2–50 (694,949 tokens), the B300 delivered
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300. Estimates exclude Pod setup, export and storage.
+The comparison excludes the first optimizer update to reduce the effect of initialization and compilation. Estimates exclude Pod setup, export and storage.
 
 ## What does the script train?
 
