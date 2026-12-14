@@ -8,10 +8,8 @@
 
 This repo shows how to fine-tune large language models (LLMs) like
 [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) and
-Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B).
-Most demos focus on short-form instruction following. The Qwen4
-example also covers multi-turn conversations, where earlier messages
-provide important context.
+Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B)
+for chat, instruction following and multi-turn conversations.
 
 ## Qwen4 ORPO on RunPod
 
