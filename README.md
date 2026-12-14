@@ -4,6 +4,18 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/release/python-390/) 
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black) 
 
+## Qwen4 ORPO on RunPod
+
+The tuned B300 processed 3.15× as many tokens per second as the H100 SXM
+over updates 2–50, at 33% lower estimated GPU cost. At one pair per
+forward pass, the H100 cost less.
+
+[Repeat the benchmark](_perf/qwen-orpo-benchmark/) or
+[train a LoRA adapter](_perf/qwen-orpo-benchmark/examples/) on 128 pairs.
+
+[Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3).
+Set the container disk to 180 GB. RunPod provided compute credits.
+
 ## 📚 Intro
 
 This repo contains demos for finetuning of Large Language Models (LLMs), like Meta's [llama-3](https://huggingface.co/meta-llama/Meta-Llama-3-8B). In particular, we focus on training for short-form instruction following.

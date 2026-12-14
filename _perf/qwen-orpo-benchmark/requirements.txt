@@ -4,3 +4,8 @@ peft==0.22.0
 trl==1.20.0
 tiktoken==0.14.0
 xgrammar==0.2.9
+datasets==5.2.0
+accelerate==1.16.0
+safetensors==0.8.0
+nvidia-ml-py==13.620.70
+numpy==2.5.5
