@@ -6,15 +6,16 @@
 
 ## Qwen4 ORPO on RunPod
 
-The tuned B300 processed 3.15× as many tokens per second as the H100 SXM
-over updates 2–50, at 33% lower estimated GPU cost. At one pair per
-forward pass, the H100 cost less.
+We benchmarked single-GPU [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) LoRA ORPO fine-tuning on one RunPod **NVIDIA B300 288 GB** (`$9.29/hr`) versus one **H100 SXM 80 GB** (`$4.39/hr`). At one pair per pass, the H100 costs less. When tuned to use its extra VRAM — disabling activation checkpointing and processing five pairs per pass instead of two — the B300 delivered **3.15× sustained throughput at 33% lower estimated GPU cost** over updates 2–50 (`694,949` identical tokens).
 
-[Repeat the benchmark](_perf/qwen-orpo-benchmark/) or
-[train a LoRA adapter](_perf/qwen-orpo-benchmark/examples/) on 128 pairs.
+| Axis | H100 SXM 80 GB | B300 288 GB |
+|---|---:|---:|
+| Tuned 1K (`pairs_per_step=20`, updates 2–50) | 1,067 tok/s · $0.79 (`2×10`, ckpt on) | **3,361 tok/s · $0.53** (`5×4`, ckpt off) |
+| Fixed 1K (`1×4`, updates 2–250) | 716 tok/s · **$1.20** | 963 tok/s · $1.89 |
+| Long-context capacity (`8,516`-token branch) | Out of memory | **116.26 GiB** |
+| Largest tested microbatch (`<=1,024` tokens) | 2 pairs | **22 pairs** |
 
-[Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3).
-Set the container disk to 180 GB. RunPod provided compute credits.
+[Read the full benchmark walkthrough](_perf/qwen-orpo-benchmark/) · [Run the three-file example](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) (set **container disk to 180 GB**). RunPod provided compute credits.
 
 ## 📚 Intro
 

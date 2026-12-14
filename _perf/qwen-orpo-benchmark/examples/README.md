@@ -1,8 +1,12 @@
 # Train a Qwen4 LoRA adapter on RunPod
 
+Train a rank-16 ORPO LoRA adapter on `Qwen/Qwen4-35B-A3B-FP8` in one
+epoch over 128 preference pairs using one RunPod H100 SXM or B300 GPU,
+with automatic batch sizing and no service credentials.
+
 [Deploy a PyTorch Pod](https://console.runpod.io/deploy?template=vm936006d3).
-Choose one H100 SXM or B300, a driver that supports CUDA 13.2 and
-**180 GB of container disk**. Run these commands beside `train.py`.
+Choose one H100 SXM or B300, a CUDA 13.2 driver and **180 GB of
+container disk**. Run these commands beside `train.py`:
 
 ```bash
 uv venv --python 3.12

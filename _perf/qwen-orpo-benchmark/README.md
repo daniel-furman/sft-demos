@@ -1,16 +1,20 @@
 # Qwen4 ORPO on RunPod
 
-The tuned B300 delivered **3.15× the throughput at 33% lower estimated
-GPU cost** than the H100 SXM. We measured the same 694,949 tokens over
-updates 2–50. At one pair per forward pass, the H100 cost less.
+At one pair per forward pass, an H100 SXM costs less than a B300. When
+tuned to use its 288 GB VRAM — keeping activations in memory at five
+pairs per pass instead of recomputing them at two — the B300 delivered
+**3.15× sustained throughput at 33% lower estimated GPU cost** (`$0.53`
+vs. `$0.79`) over the same `694,949` tokens (updates 2–50).
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Three-file training example](examples/)
 
-We used [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-with BF16 compute and rank-16 LoRA on the attention layers. Odds Ratio
-Preference Optimization (ORPO) trains on a preferred and a rejected
-answer to the same prompt.
+We trained rank-16 attention LoRA adapters (`11.3M` trainable parameters)
+on [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
+with BF16 compute, frozen FP8 experts and Odds Ratio Preference
+Optimization (ORPO). The sections below separate **hardware capacity**,
+**sustained throughput and cost**, **downstream quality** and
+**reproducibility**.
 
 ## What fits on one GPU?
 
