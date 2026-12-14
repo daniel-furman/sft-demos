@@ -1,9 +1,11 @@
 # Qwen4 ORPO on RunPod
 
-In the 1,000-pair benchmark, the tuned B300 delivered
-**3.15× the throughput at 33% lower estimated GPU cost** than the H100 SXM
-over updates 2–50. The B300 processed 3,361 tokens/s versus 1,067 on
-the H100 ($0.53 versus $0.79 for the same 694,949 tokens).
+Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
+
+With both GPUs starting in fresh containers, the B300 delivered
+**2.52× the throughput at 16% lower estimated GPU cost** than the H100 SXM
+over updates 2–50 (694,949 tokens). **The H100 cost less for all 50 updates**
+($1.07 versus $1.23).
 
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
@@ -29,82 +31,53 @@ come from ORPO-DPO-Mix. The batch probe uses the mixed training sample.
 The [standalone example](examples/) uses the tuned batches of two and five
 pairs. These limits apply to this recipe.
 
-## Sustained throughput and cost
+## Training cost in fresh containers
 
-Timing starts after the first update. That update took 81.40 seconds on
-a restarted H100 Pod and 14.13 seconds on a B300 that reused the container
-from the fixed run and batch probes. Neither run timed compilation separately.
+To control for container reuse, both GPUs started in fresh containers.
+Each ran the same `examples/train.py` once. Both processed the same
+1,000 pairs in the same order, with 50 updates of 20 pairs. The H100
+recomputed activations and processed two pairs per pass. The B300 kept
+activations in memory and processed five.
 
-| Setting | GPU | Tokens after update 1 | Seconds | Tokens/s | Est. GPU cost |
-|---|---|---:|---:|---:|---:|
-| Tuned | H100 SXM | 694,949 | 651.12 | 1,067 | $0.79 |
-| Tuned | B300 | 694,949 | 206.78 | 3,361 | $0.53 |
-| Fixed | H100 SXM | 705,134 | 984.89 | 716 | $1.20 |
-| Fixed | B300 | 705,134 | 731.95 | 963 | $1.89 |
-
-At $9.29/hour for the B300 and $4.39/hour for the H100, the B300 needs
-2.12× the throughput to match the H100’s training cost. Ratios use
-unrounded measurements. One run per GPU per setting leaves run-to-run
-variation unknown.
-
-The tuned B300 kept activations in memory and processed five pairs per
-pass. The H100 recomputed activations and processed two. Both grouped
-similar lengths and made 50 updates of 20 pairs each. Fixed runs made
-250 updates of four pairs in shuffled order, one pair per pass, with
-checkpointing on both cards.
-
-At one pair per pass, the H100 cost less ($1.20 versus $1.89 over updates 2–250).
-
-## One full epoch and Pod costs
-
-Both GPUs processed 707,841 tokens per run. Pair order matched within
-each comparison. All 200 adapter tensors matched after each reload.
-Including the unequal first updates gives 3.32× throughput and 36% lower
-estimated cost on the tuned B300.
-
-| Setting | GPU | Training seconds | Tokens/s | Est. GPU cost | Peak GiB |
-|---|---|---:|---:|---:|---:|
-| Tuned | H100 SXM | 732.52 | 966 | $0.89 | 71.91 |
-| Tuned | B300 | 220.91 | 3,204 | $0.57 | 237.39 |
-| Fixed | H100 SXM | 1,057.62 | 669 | $1.29 | 62.64 |
-| Fixed | B300 | 794.66 | 891 | $2.05 | 62.64 |
-
-Training time covers `trainer.train()`. Pod sessions also include setup,
-evaluation and export. GPU cost estimates use the observed hourly
-rates and exclude storage.
-
-| Pod session | Seconds | Est. GPU cost |
+| Measure | H100 SXM | B300 |
 |---|---:|---:|
-| H100 SXM, fixed | 1,783 | $2.17 |
-| H100 SXM, tuned | 1,479 | $1.80 |
-| H100 SXM, failed startup | 177 | $0.22 |
-| B300, both runs, batch probes and both history experiments | 3,888 | $10.03 |
-| B300, separate evaluation of the base and six adapters | 909 | $2.35 |
+| Hourly GPU rate | $4.39 | $9.29 |
+| Seconds, updates 2–50 | 703.29 | 279.40 |
+| Tokens/s, updates 2–50 | 988 | 2,487 |
+| Est. GPU cost, updates 2–50 | $0.86 | $0.72 |
+| Seconds, all 50 updates | 877.20 | 476.33 |
+| Est. GPU cost, all 50 updates | $1.07 | $1.23 |
 
-The shared B300 session covered several experiments. Use the training
-windows above to compare the cost of the same work on each GPU.
+The first update took about 174 seconds on the H100 and 197 on the B300.
+At $9.29/hour versus $4.39/hour, the B300 needed 2.12× the throughput to
+break even. It cleared that threshold after update one. Across all
+707,841 tokens, the B300 delivered 1.84× the throughput.
 
-## Short benchmark · 80 timed pairs
+The table covers training only. Including setup, downloads and export,
+the Pod sessions lasted 1,404 seconds on the H100 (estimated $1.71) and
+808 seconds on the B300 ($2.09). Both estimates exclude storage.
 
-The B300 processed 35.9% more tokens per second in one matched run.
-The H100 cost less for the same 80 timed pairs. Both runs used 64 ORPO
-and 16 Anthropic pairs in the timed window, totaling 65,244 tokens.
+Both runs completed 50 finite updates
+and matched all 200 adapter tensors on GPU reload. One run per GPU leaves
+run-to-run variation unknown.
 
-| GPU | Seconds | Tokens/s | Peak GiB | Timed GPU estimate |
-|---|---:|---:|---:|---:|
-| H100 SXM | 80.92 | 806 | 62.68 | $0.099 |
-| B300 | 59.57 | 1,095 | 62.68 | $0.154 |
+Excluding update one doesn’t remove every slowdown. The H100 took about
+108 seconds on update six. Compilation may have contributed, but the
+logs don’t record kernel cache hits or compilation time.
 
-Both GPUs completed 25 steps on the same 100 pairs in the same order.
-All 200 adapter tensors matched after reload. Timing excludes setup
-and the first five steps.
+As a cross-check, updates 21–50 took about 347 seconds on the H100 and
+137 on the B300 (2.53× throughput). These estimates use whole-second
+progress logs from the same run.
 
 ## Did the adapter improve?
 
-Both fixed runs reduced ORPO loss on 100 held-out prompts. Preference
-accuracy stayed flat. Neither tuned run showed a clear loss change.
-Both settings used a peak learning rate of `2e-6`. The tuned runs made
-50 updates instead of 250, so these runs cannot isolate the effect of batch size.
+Separate runs measured quality on 100 held-out prompts. The fixed runs
+used one pair per pass and 250 updates of four pairs each. The tuned runs
+used the same settings as the example, with 50 updates of 20 pairs.
+
+Both fixed runs reduced ORPO loss without changing preference accuracy.
+Neither tuned run showed a clear loss change. Both settings used a peak
+learning rate of `2e-6`, so the comparison cannot isolate batch size.
 
 Each row compares the adapter with the base model on the same GPU.
 

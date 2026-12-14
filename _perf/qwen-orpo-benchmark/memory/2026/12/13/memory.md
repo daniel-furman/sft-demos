@@ -1,6 +1,6 @@
 # Qwen4 ORPO on RunPod · December 13, 2026
 
-I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 and ran a fresh H100 SXM baseline against one B300. The H100 cost less at one pair per forward pass. After tuning each GPU, the B300 delivered **3.15× the sustained throughput at 33% lower estimated GPU cost** over updates 2–50.
+I adapted my [Qwen2-72B ORPO example](https://github.com/daniel-furman/sft-demos/blob/main/_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py) for Qwen4 and ran a fresh H100 SXM baseline against one B300. To control for container reuse, each GPU ran the same standalone script once in a fresh container. Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost**. The H100 cost less for all 50 updates ($1.07 versus $1.23).
 
 [Benchmark and results](../../../../README.md) · [Three-file example](../../../../examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) · [PR #33](https://github.com/daniel-furman/sft-demos/pull/33)
 
@@ -26,7 +26,7 @@ At the observed hourly rates, the B300 needed 2.12× the H100’s throughput to 
 
 We chose batches for speed. Both fixed runs used activation checkpointing. In the tuned runs, the H100 recomputed activations while the B300 kept them in memory.
 
-The tuned H100 started fresh and the B300 reused a container. We excluded the first update from sustained throughput (`warm_s`). The walkthrough also reports full training time (`train_s`), peak memory and total Pod session costs.
+The reported timings and Pod costs come from fresh containers. The logs do not measure kernel cache state or compilation time. Separate benchmark runs supply the quality results. The timestamped entries below preserve earlier decisions.
 
 ### Did the adapters improve?
 

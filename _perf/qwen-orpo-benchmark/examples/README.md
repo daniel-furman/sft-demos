@@ -1,5 +1,7 @@
 # Fine-tune Qwen4 on one RunPod GPU
 
+Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
+
 Train a LoRA adapter for [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
 on 1,000 preference pairs. Each prompt and answer together fit within
 1,024 tokens. The script detects your GPU, selects the tuned
@@ -55,27 +57,26 @@ check that you selected the right GPU and that no other process is using it.
 
 ## What did it cost to train on 1,000 pairs?
 
-In the [sft-demos benchmark package](https://github.com/daniel-furman/sft-demos/tree/3c78004027d95d4d3213f506143ded10348bccd7/_perf/qwen-orpo-benchmark/qwen_orpo),
-the B300 delivered **3.15× the throughput at 33% lower estimated GPU cost**
-than the H100 SXM over updates 2–50.
-
-Including the first update, the B300 finished in under four minutes
-for an estimated $0.57. The H100 took just over twelve minutes for $0.89.
+To control for container reuse, each GPU ran this script once in a fresh
+container. Over updates 2–50 (694,949 tokens), the B300 delivered
+**2.52× the throughput at 16% lower estimated GPU cost** than the H100 SXM.
+**The H100 cost less for all 50 updates.**
 
 | Measure | H100 SXM | B300 |
 |---|---:|---:|
 | Hourly GPU rate | $4.39 | $9.29 |
-| Training time | 732.52 s | 220.91 s |
-| Estimated training cost | $0.89 | $0.57 |
-| Tokens per second, updates 2–50 | 1,067 | 3,361 |
-| Estimated cost, updates 2–50 | $0.79 | $0.53 |
+| Seconds, updates 2–50 | 703.29 | 279.40 |
+| Tokens/s, updates 2–50 | 988 | 2,487 |
+| Est. GPU cost, updates 2–50 | $0.86 | $0.72 |
+| Seconds, all 50 updates | 877.20 | 476.33 |
+| Est. GPU cost, all 50 updates | $1.07 | $1.23 |
 
-**Why exclude the first update when comparing speed?** It took 81.40
-seconds on a restarted H100 Pod and 14.13 seconds in a reused B300
-container. The remaining 49 updates covered the same 694,949 tokens on both GPUs.
+The first update took about 174 seconds on the H100 and 197 on the B300.
+The B300 finished sooner overall, but its higher hourly rate put the full
+run above the H100’s cost. Estimates exclude setup, export and storage.
 
-At one pair per forward pass, the H100 cost less. Each setting ran
-once per GPU. All cost estimates exclude setup, evaluation, export and storage.
+Fresh containers control for prior use. Compilation can still occur
+after update one. The logs don’t measure compilation time separately.
 
 ## What does the script train?
 

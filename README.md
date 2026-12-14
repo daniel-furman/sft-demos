@@ -15,18 +15,20 @@ can change which answer a reader prefers.
 
 ## Qwen4 ORPO on RunPod
 
-In the [sft-demos benchmark](_perf/qwen-orpo-benchmark/), the tuned B300
-delivered **3.15× the throughput at 33% lower estimated GPU cost** than
-the H100 SXM over updates 2–50 (694,949 tokens). Both GPUs fine-tuned
-Qwen4 on 1,000 preference pairs using Odds Ratio Preference Optimization (ORPO).
+Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
 
-Each GPU ran each setting once. The tuned runs used a restarted H100 Pod
-and a reused B300 container. At one pair per pass, the H100 cost less.
+Both GPUs started in fresh containers and ran the [same script](_perf/qwen-orpo-benchmark/examples/)
+on 1,000 Qwen4 preference pairs in the same order. Over updates 2–50,
+the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost**
+than the H100 SXM. **The H100 cost less for all 50 updates.**
 
 | Training window | H100 SXM 80 GB | B300 288 GB |
 |---|---:|---:|
-| Tuned, updates 2–50 | 1,067 tokens/s · $0.79 | 3,361 tokens/s · $0.53 |
-| Fixed, updates 2–250 | 716 tokens/s · $1.20 | 963 tokens/s · $1.89 |
+| Updates 2–50 (694,949 tokens) | 988 tokens/s · $0.86 | 2,487 tokens/s · $0.72 |
+| All 50 updates (707,841 tokens) | 877.20 s · $1.07 | 476.33 s · $1.23 |
+
+Each GPU ran once. The first update took longer on the B300, which
+also cost more per hour. Estimates exclude setup, evaluation and storage.
 
 The B300 also handled an 8,516-token conversation and answer that
 exhausted the H100’s memory. Neither tuned run clearly reduced loss on 100 held-out prompts.
@@ -47,6 +49,7 @@ Set the container disk to **180 GB**. RunPod provided compute credits.
 
 Some examples:
 
+* [dfurman/Qwen4-35B-A3B-FP8-ORPO-10K](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K) (LoRA adapter)
 * [dfurman/CalmeRys-78B-Orpo-v0.1](https://huggingface.co/dfurman/CalmeRys-78B-Orpo-v0.1)
     * [mlx-community/CalmeRys-78B-Orpo-v0.1-4bit](https://huggingface.co/mlx-community/CalmeRys-78B-Orpo-v0.1-4bit)
 * [dfurman/Qwen2-72B-Orpo-v0.1](https://huggingface.co/dfurman/Qwen2-72B-Orpo-v0.1)
