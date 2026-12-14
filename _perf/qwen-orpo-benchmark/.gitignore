@@ -1,0 +1,35 @@
+# Agent notes are local except for dated decision logs.
+/memory/**
+!/memory/**/
+!/memory/????/??/??/memory.md
+
+# Local credentials and machine settings
+.env.*
+!.env.example
+*.pem
+*.key
+.runpod/
+.DS_Store
+
+# Model and dataset caches
+/hf_home/
+/hf_cache/
+/data/
+/models/
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.bin
+
+# Training outputs and telemetry
+checkpoint-*/
+/checkpoints/
+/adapters/
+/outputs/
+/results/
+/runs/
+/logs/
+wandb/
+events.out.tfevents.*

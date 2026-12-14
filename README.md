@@ -6,7 +6,41 @@
 
 ## 📚 Intro
 
-This repo contains demos for finetuning of Large Language Models (LLMs), like Meta's [llama-3](https://huggingface.co/meta-llama/Meta-Llama-3-8B). In particular, we focus on training for short-form instruction following.
+This repo shows how to fine-tune large language models (LLMs) like
+[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) and
+Meta’s [Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B).
+Most demos focus on short-form instruction following. The Qwen4
+example also covers multi-turn conversations, where earlier messages
+can change which answer a reader prefers.
+
+## Qwen4 ORPO on RunPod
+
+Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
+
+Both GPUs started in fresh containers and ran the [same script](_perf/qwen-orpo-benchmark/examples/)
+on 1,000 Qwen4 preference pairs in the same order. Over updates 2–50,
+the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost**
+than the H100 SXM.
+
+| Updates 2–50 | H100 SXM | B300 |
+|---|---:|---:|
+| Hourly GPU rate | $4.39 | $9.29 |
+| Training time | 703.29 s | 279.40 s |
+| Tokens/s | 988 | 2,487 |
+| Est. GPU cost | $0.86 | $0.72 |
+
+The timer starts after the first update to exclude startup overhead. Including startup and all 50 updates, training cost an estimated $1.07 on the H100 and $1.23 on the B300.
+
+In a separate memory test, the B300 completed an update on an 8,516-token
+conversation and answer. The H100 ran out of memory.
+
+A separate [10,000-pair Qwen4 adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K)
+trained on one B300 with up to 4,096 tokens per prompt and answer combined.
+On the same 100 prompts, loss fell from 2.597 to 1.284 and preference accuracy stayed at 66%.
+
+[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
+
+Set the container disk to **180 GB**. RunPod provided compute credits.
 
 ---
 
@@ -16,6 +50,7 @@ This repo contains demos for finetuning of Large Language Models (LLMs), like Me
 
 Some examples:
 
+* [dfurman/Qwen4-35B-A3B-FP8-ORPO-10K](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K) (LoRA adapter)
 * [dfurman/CalmeRys-78B-Orpo-v0.1](https://huggingface.co/dfurman/CalmeRys-78B-Orpo-v0.1)
     * [mlx-community/CalmeRys-78B-Orpo-v0.1-4bit](https://huggingface.co/mlx-community/CalmeRys-78B-Orpo-v0.1-4bit)
 * [dfurman/Qwen2-72B-Orpo-v0.1](https://huggingface.co/dfurman/Qwen2-72B-Orpo-v0.1)
