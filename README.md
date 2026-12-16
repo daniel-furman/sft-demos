@@ -40,6 +40,8 @@ On the same 100 prompts, loss fell from 2.597 to 1.284 and preference accuracy s
 
 Set the container disk to **180 GB**. RunPod provided compute credits.
 
+[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: Daniel Furman earns a commission on referred customers’ usage).
+
 ---
 
 ## 🔎 Finetunes
