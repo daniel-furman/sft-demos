@@ -13,11 +13,10 @@ for chat, instruction following and multi-turn conversations.
 
 ## Qwen4 ORPO on RunPod
 
-Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
+NVIDIA’s B300 and H100 SXM ran the same Qwen4 fine-tuning script in fresh
+containers. Both processed the same 1,000 preference pairs in the same order.
 
-Both GPUs started in fresh containers and ran the [same script](_perf/qwen-orpo-benchmark/examples/)
-on 1,000 Qwen4 preference pairs in the same order. Over updates 2–50,
-the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**
+Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**
 than the H100 SXM.
 
 | Updates 2–50 | H100 SXM | B300 |
@@ -27,20 +26,23 @@ than the H100 SXM.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The comparison excludes the first optimizer update to reduce the effect of initialization and compilation.
+The table excludes the first optimizer update to reduce the effect of
+initialization and compilation.
 
-In a separate memory test, the B300 completed an update on an 8,516-token
-conversation and answer. The H100 ran out of memory.
+The B300 also completed a training step on an 8,516-token sequence.
+The H100 ran out of memory on the same example.
 
-A separate [10,000-pair Qwen4 adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K)
-trained on one B300 with up to 4,096 tokens per prompt and answer combined.
-On the same 100 prompts, loss fell from 2.597 to 1.284 and preference accuracy stayed at 66%.
+A longer run on one B300 produced the [10,000-pair Qwen4 adapter](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K).
+Each prompt and answer could total up to 4,096 tokens. On 100 held-out prompts,
+ORPO loss fell from 2.597 to 1.284. Preference accuracy stayed at 66%.
 
-[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/) · [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3)
+[Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/)
 
-Set the container disk to **180 GB**. RunPod provided compute credits.
+To run the example, [deploy a Pod](https://console.runpod.io/deploy?template=vm936006d3)
+with **180 GB of container disk**. RunPod provided compute credits for this project.
 
-[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: I earn a commission on referred customers’ usage).
+[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026).
+If you sign up through this referral link, I earn a commission on your usage.
 
 ---
 
