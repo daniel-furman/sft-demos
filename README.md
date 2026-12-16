@@ -43,9 +43,6 @@ ORPO loss fell from 2.597 to 1.284. Preference accuracy stayed at 66%.
 To run the example, [deploy a Pod](https://console.runpod.io/deploy?template=vm936006d3)
 with **180 GB of container disk**.
 
-[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026).
-If you sign up through this referral link, I earn a commission on your usage.
-
 ---
 
 ## 🔎 Finetunes
@@ -267,3 +264,6 @@ pip3 install -r requirements.txt
 ```
 
 ---
+
+[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026).
+If you sign up through this referral link, I earn a commission on your usage.
