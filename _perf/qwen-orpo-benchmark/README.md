@@ -1,22 +1,15 @@
 # Qwen4 ORPO on RunPod
 
-Fine-tuning Qwen4 on preference data to benchmark NVIDIA’s B300 against the H100 SXM, in collaboration with RunPod.
+This benchmark compares NVIDIA’s B300 and H100 SXM on the same 1,000
+preference pairs. Both GPUs fine-tuned [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
+using Odds Ratio Preference Optimization (ORPO).
 
-Over updates 2–50 (694,949 tokens), the B300 delivered **2.52× the
-throughput at 16% lower estimated GPU cost per token** than the H100 SXM.
-[See the timing method and full training times](#training-cost-in-fresh-containers).
+Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**
+than the H100 SXM. [See the full training times](#training-cost-in-fresh-containers).
 
-[Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
-**180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
-
-RunPod provided the compute credits. [Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: I earn a commission on referred customers’ usage).
-
-The benchmark fine-tuned [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-on 1,000 preference pairs with Odds Ratio Preference Optimization (ORPO).
-The rank-16 LoRA adapters added 11.3 million trainable parameters to
-the attention layers. The FP8 experts stayed frozen. Both GPUs used BF16 compute.
-
-[Set up a Pod](#set-up-the-pod) · [Train and evaluate adapters](#train-on-1000-pairs-with-tuned-batches) · [Check model quality](#did-the-adapter-improve)
+[Run the three-file example](examples/) to reproduce the timing comparison.
+To [train and evaluate adapters](#train-on-1000-pairs-with-tuned-batches), [set up a Pod](#set-up-the-pod)
+with **180 GB of container disk**.
 
 ## What fits on one GPU?
 
@@ -26,19 +19,22 @@ the attention layers. The FP8 experts stayed frozen. Both GPUs used BF16 compute
 | 8,516-token branch, one update | Out of memory | 116.26 GiB |
 | Largest tested batch, up to 1,024 tokens per branch | 2 pairs | 22 pairs |
 
-A branch includes the prompt and one answer. Peak memory covers the
-PyTorch allocations during one update. The two long pairs
-come from ORPO-DPO-Mix. The batch probe uses the mixed training sample.
-The [standalone example](examples/) uses the tuned batches of two and five
-pairs. These limits apply to this recipe.
+A branch consists of the prompt and one answer. The first two rows show
+peak PyTorch memory during one update on each long pair from ORPO-DPO-Mix.
+
+The last row shows the largest batches tested successfully on the
+mixed training sample. The [standalone example](examples/) uses two pairs
+per pass on the H100 and five on the B300. See [how the batch sizes were chosen](#choosing-the-batch-sizes).
 
 ## Training cost in fresh containers
 
 Each GPU ran [`examples/train.py`](examples/train.py) once in a fresh
-container to control for prior use. Both processed the same 1,000 pairs
-in the same order, with 50 updates of 20 pairs. The H100 recomputed
-activations and processed two pairs per pass. The B300 kept activations
-in memory and processed five.
+container. Both processed the same 1,000 pairs in the same order and made
+50 updates of 20 pairs. The H100 recomputed activations and processed two
+pairs per pass. The B300 kept activations in memory and processed five.
+
+The rank-16 LoRA adapters added 11.3 million trainable parameters to the
+attention layers. Both GPUs used BF16 compute and kept the FP8 experts frozen.
 
 | Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
@@ -47,34 +43,37 @@ in memory and processed five.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The first optimizer update can include initialization and kernel compilation.
-The table excludes it to better estimate sustained throughput.
-Including that update, training took 877.20 seconds on the H100 and 476.33 seconds on the B300.
-That gives the B300 **1.84× the throughput across all 50 updates**.
+The table covers 694,949 tokens. It excludes the first optimizer update
+to reduce the effect of initialization and kernel compilation.
 
-The table covers training only. Including Pod setup, downloads and export,
-the H100 session lasted 1,404 seconds (estimated $1.71) and the B300
-session lasted 808 seconds ($2.09). Estimates exclude storage.
+Including the first update, training took 877.20 seconds on the H100 and 476.33 seconds on the B300.
+Across all 50 updates, the B300 delivered **1.84× the throughput** of the H100.
 
-Both runs completed 50 finite updates and matched all 200 adapter tensors
-on GPU reload. One run per GPU leaves run-to-run variation unknown.
+The full Pod sessions also included setup, downloads and export.
+The H100 session lasted 1,404 seconds (estimated $1.71).
+The B300 session lasted 808 seconds (estimated $2.09).
+Both estimates exclude storage.
 
-**Timing check.** Update six took about 108 seconds on the H100. The logs
-don’t separate compilation from computation. Over updates 21–50, the
-progress logs show about 347 seconds on the H100 and 137 on the B300
-(2.53× throughput).
+Both runs completed 50 finite updates. All 200 adapter tensors matched
+after reloading on each GPU. A single run per GPU can’t show run-to-run variation.
+
+**Timing check.** The H100 took about 108 seconds on update six. The logs
+don’t separate compilation from computation. For updates 21–50, the logs
+show about 347 seconds on the H100 and 137 on the B300 (2.53× throughput).
 
 ## Did the adapter improve?
 
-Separate runs measured quality on 100 held-out prompts. The fixed runs
-used one pair per pass and 250 updates of four pairs each. The tuned runs
-used the same settings as the example, with 50 updates of 20 pairs.
+Separate runs measured quality on 100 held-out prompts. Each row compares
+an adapter with its base model on the same GPU.
+
+- **Fixed** runs processed one pair per pass and made 250 updates of four pairs each.
+- **Tuned** runs used the [example settings](#train-on-1000-pairs-with-tuned-batches)
+  and made 50 updates of 20 pairs each.
 
 Both fixed runs reduced ORPO loss without changing preference accuracy.
-Neither tuned run showed a clear loss change. Both settings used a peak
-learning rate of `2e-6`, so the comparison cannot isolate batch size.
-
-Each row compares the adapter with the base model on the same GPU.
+Neither tuned run showed a clear change in loss. Both settings used a peak
+learning rate of `2e-6`. The number of updates also changed, so the
+comparison can’t isolate the effect of batch size.
 
 | Run | ORPO loss before → after | Loss change [95% CI] | Accuracy before → after | Change [95% CI] |
 |---|---:|---:|---:|---:|
@@ -83,20 +82,20 @@ Each row compares the adapter with the base model on the same GPU.
 | Tuned H100 | 2.604 → 2.601 | −0.003 [−0.011, +0.004] | 68% → 67% | −1 pp [−3, 0] |
 | Tuned B300 | 2.597 → 2.603 | +0.006 [−0.004, +0.014] | 66% → 67% | +1 pp [−2, +5] |
 
-Preference accuracy measures how often the model ranked the chosen
-answer above the rejected one. Accuracy changes use percentage
-points (pp). The paired 95% confidence intervals come from 10,000
-bootstrap samples of the same 100 prompts. These capture variation
-across prompts. The [history experiment](#does-earlier-dialogue-help)
-tests whether preserving earlier turns helped.
+Preference accuracy measures how often the model ranked the chosen answer
+above the rejected one. Changes are in percentage points (pp).
+The paired 95% confidence intervals reflect variation across prompts.
+They come from 10,000 bootstrap samples of the same 100 prompts.
+
+The [history experiment](#does-earlier-dialogue-help) tested whether keeping earlier turns helped.
 
 ## Set up the Pod
 
-[Deploy RunPod’s PyTorch template](https://console.runpod.io/deploy?template=vm936006d3).
-Choose one H100 SXM or B300 and a driver that supports CUDA 13.2.
-**Increase the container disk to 180 GB** before deploying. The default
-50 GB cannot hold the weights. The default 30 GB volume is sufficient.
-No separate network volume is necessary.
+[Deploy RunPod’s PyTorch template](https://console.runpod.io/deploy?template=vm936006d3)
+on one H100 SXM or B300 with a driver that supports CUDA 13.2.
+Set the **container disk to 180 GB** before deployment. The weights won’t
+fit on the default 50 GB disk. Keep the default 30 GB volume.
+You don’t need a separate network volume.
 
 The test Pods used `runpod/pytorch:3.1.0-cu1320-torch2150-ubuntu2404` and driver
 595.112.07. Run the following commands from the repository root on the
@@ -111,11 +110,10 @@ uv pip install -r requirements.txt
 export PYTORCH_ALLOC_CONF=expandable_segments:True
 ```
 
-Run the commands below from `_perf/qwen-orpo-benchmark/`. Python loads
-[the benchmark package](qwen_orpo/) directly from this directory.
-The [three-file example](examples/) runs the tuned 1,000-pair training
-without the evaluation suite. The
-[CPU tests](tests/) use the same pinned tokenizer and input data.
+Run the remaining commands from `_perf/qwen-orpo-benchmark/`.
+Python loads [the benchmark package](qwen_orpo/) directly from that directory.
+The [CPU tests](tests/) use the same pinned tokenizer and input data.
+For the tuned 1,000-pair run without evaluation, use the [three-file example](examples/).
 
 ## Verify one training step
 
@@ -128,10 +126,10 @@ save the adapter and metrics in a new directory.
 .venv/bin/python -u -m qwen_orpo.smoke --output adapters/h100-smoke
 ```
 
-Look for a finite `loss` and a positive `max_update`. The script checks
-that Trainer preserved the token IDs and masks and that the first LoRA
-B matrix changed. This test truncates both branches of ORPO-DPO-Mix
-row 18,928 to 1,024 tokens to exercise the memory limit.
+Look for a finite `loss` and a positive `max_update`. The script checks that
+Trainer preserved the token IDs and masks. It also verifies that training
+changed the first LoRA B matrix. To test the memory limit, it truncates
+both branches of ORPO-DPO-Mix row 18,928 to 1,024 tokens.
 
 ## Run the short benchmark
 
@@ -143,15 +141,16 @@ the Pods.
 .venv/bin/python -u -m qwen_orpo.benchmark micro --output adapters/h100
 ```
 
-Each optimizer step accumulates four pairs, one at a time. The run uses rank-16
-attention LoRA, BF16 compute, FP8 base weights and PyTorch AdamW. The
-learning rate warms up for 10 steps to 2e-6, then decays linearly.
+Each optimizer step accumulates four pairs, one at a time. The run uses
+rank-16 attention LoRA with BF16 compute and FP8 base weights. The optimizer is
+PyTorch AdamW. The learning rate rises to 2e-6 over 10 steps and then decays linearly.
 
 The timer starts after step 5 and stops after step 25. Both boundaries
-synchronize CUDA. Compare `config.pair_ids` in both metrics files before
-comparing throughput. The 80 timed pairs count the shared prompt twice,
-once per answer, and exclude padding. The script samples GPU power and
-utilization at each timed step’s end. These snapshots do not measure total energy.
+synchronize CUDA. For the 80 timed pairs, the token count includes each
+prompt twice (once per answer) and excludes padding.
+Check that `config.pair_ids` matches in both metrics files before comparing
+throughput. The script samples GPU power and utilization at the end of each
+timed step. Those snapshots can’t tell you total energy use.
 
 ## Train on 1,000 pairs with a fixed batch
 
@@ -159,12 +158,13 @@ utilization at each timed step’s end. These snapshots do not measure total ene
 .venv/bin/python -u -m qwen_orpo.benchmark full --output adapters/qwen4-orpo
 ```
 
-This preset trains on 800 ORPO and 200 Anthropic pairs for one epoch
-(250 optimizer steps). The sampler reserves 80 ORPO and 20
-Anthropic prompts before sampling. Read `metrics.json` for overall and
-per-source loss, preference accuracy and reward margin. The training
-timer excludes evaluation and export. The manifest records source row
-IDs, normalized prompt hashes and exclusion counts.
+The sampler sets aside 80 ORPO and 20 Anthropic prompts for evaluation.
+Training runs for one epoch on 800 ORPO and 200 Anthropic pairs
+(250 optimizer steps). The timer excludes evaluation and export.
+
+Read `metrics.json` for overall and per-source [quality metrics](#did-the-adapter-improve)
+including loss, preference accuracy and reward margin. The manifest records
+source row IDs, normalized prompt hashes and exclusion counts.
 
 ## Train on 1,000 pairs with tuned batches
 
@@ -186,14 +186,16 @@ at either batch size. The learning rate warms up over 4% of the updates.
 ### Choosing the batch sizes
 
 The longest batches fit two pairs on the H100 and 22 on the B300.
-The speed test used 64 pairs of varying lengths and a zero learning rate.
-The H100 processed 1.49 pairs/s at batch 2 and the B300 processed 2.60
-at batch 22. At 20 pairs per update, 1,000 pairs give exactly 50 updates.
+A speed test on 64 pairs of varying lengths used a zero learning rate.
+The H100 processed 1.49 pairs/s at batch 2. The B300 processed 2.60 pairs/s
+at batch 22. Choosing 20 pairs per update divides the 1,000 pairs into
+exactly 50 updates.
 
-On a separate sample of 80 length-sorted pairs, the B300 processed 4.05
-pairs/s at batch 5 without checkpointing versus 3.16 at batch 20 with it.
-Batch 10 without checkpointing ran out of memory. Transformers held the
-selected sizes for four trial updates on each card.
+A second test compared two B300 settings. On 80 pairs
+sorted by length, the B300 processed 4.05 pairs/s at batch 5 without checkpointing
+and 3.16 at batch 20 with checkpointing. Batch 10 without checkpointing ran
+out of memory. Transformers kept the selected batch sizes for four trial
+updates on each GPU.
 
 ```bash
 # Test capacity on either GPU
@@ -237,8 +239,8 @@ The [model card](https://huggingface.co/dfurman/Qwen4-35B-A3B-FP8-ORPO-10K#three
 three prompts, each sampled five times at high reasoning effort. Expand
 each example to see Qwen’s reasoning alongside the selected reply.
 
-The adapter assigned higher probability to the reference answers on all
-three external samples, lowering perplexity.
+The adapter reduced perplexity on all three external samples. It assigned
+higher probability to the reference answers.
 
 | Sample | Base perplexity | 10K adapter | Change [95% CI] |
 |---|---:|---:|---:|
@@ -246,26 +248,27 @@ three external samples, lowering perplexity.
 | UltraChat, 50 short conversations | 2.566 | 2.268 | −0.298 [−0.377, −0.234] |
 | UltraChat, 50 long conversations | 2.727 | 2.446 | −0.281 [−0.354, −0.221] |
 
-Both the amount of training data and the context limit changed. These
-scores cannot tell us which change helped.
+The 10,000-pair run used more data and a longer context window. These
+scores can’t separate the effects of those changes.
 
 ## Does earlier dialogue help?
 
 Training with earlier turns showed **no clear gain**. On 100 CoQA
-stories, the estimated effect was −0.106 nats per answer token (bootstrap
-SE 0.110, 95% CI −0.329 to +0.104). The interval includes zero.
+stories, the estimated effect was −0.106 nats per answer token. The bootstrap
+standard error was 0.110 and the 95% CI ranged from −0.329 to +0.104.
 
-With the full dialogue, the full-history adapter had higher mean loss
-than both the last-turn adapter (+0.026 nats/token) and the base model
-(+0.003). Without earlier turns, the gap between adapters widened to
-+0.132. Subtracting that gap from +0.026 gives −0.106.
+Given the full dialogue, the full-history adapter had higher mean loss
+than the last-turn adapter (+0.026 nats/token) and the base model
+(+0.003). Without earlier turns, the gap between adapters
+widened to +0.132. Subtracting that gap from +0.026 gives −0.106.
 
-The result failed two checks. The interval crossed zero, and full-context
-loss exceeded both comparison values. The unrelated-history control
-passed. The full-history adapter scored the original dialogue better
-than unrelated dialogue (−2.656 nats/token, 95% CI −3.288 to −2.052).
-That shows the model used the dialogue at evaluation time. Whether
-training improved that ability remains uncertain.
+The confidence interval crossed zero. Neither loss comparison favored
+the full-history adapter.
+
+The unrelated-history control passed. The full-history adapter scored the
+original dialogue better than unrelated dialogue (−2.656 nats/token,
+95% CI −3.288 to −2.052). The model used earlier turns at evaluation time.
+Whether training improved that ability remains uncertain.
 
 Run both commands on the same GPU type. Each trains for 125 updates.
 
@@ -274,12 +277,13 @@ Run both commands on the same GPU type. Each trains for 125 updates.
 .venv/bin/python -u -m qwen_orpo.benchmark full --history last --output adapters/history-last
 ```
 
-Both runs use the same 500 multi-turn pairs in the same order. The
-sampler shuffles each split (seed 42) and selects without replacement.
-The sample includes 300
-prompts over 1,024 tokens and 100 shorter prompts from ORPO-DPO-Mix,
-plus 100 shorter prompts from [Anthropic HH-RLHF helpful-base](https://huggingface.co/datasets/Anthropic/hh-rlhf/tree/09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa/helpful-base).
-IDs for Anthropic start at 44,245. The sample deliberately favors long conversations.
+Both runs use the same 500 multi-turn pairs in the same order. The sampler
+shuffles each split with seed 42 and selects without replacement. It
+deliberately favors long conversations.
+
+- ORPO-DPO-Mix contributes 300 prompts over 1,024 tokens and 100 shorter prompts.
+- [Anthropic HH-RLHF helpful-base](https://huggingface.co/datasets/Anthropic/hh-rlhf/tree/09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa/helpful-base)
+  contributes 100 shorter prompts. Anthropic IDs start at 44,245.
 
 `full` keeps the conversation. `last` keeps the final user message.
 Both score the same final answers and end-of-turn tokens. Only this
@@ -331,18 +335,25 @@ Use `--adapter` and `--history-arms` together to score the base once.
 Give each adapter directory a distinct name.
 
 The primary history test uses 100 [CoQA validation stories](https://huggingface.co/datasets/stanfordnlp/coqa).
-Each prompt keeps the story and final question fixed. Only the earlier
-dialogue changes. It contains the original turns, no prior turns or turns
-from another story of similar dialogue length. The evaluator excludes stories and final
-questions that exactly match a normalized user turn in either training source.
+The story and final question stay the same across three versions of each
+prompt. One keeps the original dialogue. Another omits earlier turns.
+The third substitutes dialogue of similar length from another story.
 
-For each adapter, subtract last-turn NLL from full-history NLL per answer
-token. Then subtract the last-turn adapter’s difference from the full-history
-adapter’s difference. Negative values favor training with history.
-The checks in `comparison.json` require the paired 95% interval to fall
-below zero, full-context NLL to match or beat both the base and the other
-adapter, and the original dialogue to beat unrelated history with a 95%
-interval below zero.
+The evaluator excludes stories and final questions that exactly match
+a normalized user turn in either training source.
+
+For each adapter, subtract the last-turn NLL per answer token from the
+full-history NLL per answer token. Then subtract the last-turn adapter’s
+difference from the full-history adapter’s difference. Negative values
+favor training with history.
+
+The evaluator sets `passes_checks` in `comparison.json` to true only when
+all four conditions hold.
+
+- The paired 95% interval for the training effect falls below zero.
+- With the full dialogue, the full-history adapter matches or beats the base model on NLL.
+- It also matches or beats the last-turn adapter on NLL.
+- The original dialogue yields lower loss than unrelated history, with a 95% interval below zero.
 
 For a secondary check, the evaluator shuffles [UltraChat test_sft](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k)
 with seed 42. It excludes normalized user turns found in either training source
@@ -423,3 +434,6 @@ before the optimizer update if the gradient norm is nonfinite.
 
 RunPod provided compute credits. Daniel Furman adapted the
 [Qwen2-72B demo](../../_peft/qwen-2/%5B24_07_03%5Dtrain_qwen_2_72b_orpo.py).
+
+[Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026).
+If you sign up through this referral link, I earn a commission on your usage.
