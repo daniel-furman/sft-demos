@@ -13,11 +13,12 @@ for chat, instruction following and multi-turn conversations.
 
 ## Qwen4 ORPO on RunPod
 
-NVIDIA’s B300 and H100 SXM ran the same Qwen4 fine-tuning script in fresh
-containers. Both processed the same 1,000 preference pairs in the same order.
+How much faster is NVIDIA’s B300 than the H100 SXM when fine-tuning Qwen4?
+And what fits on the B300 that won’t fit on the H100?
 
-Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**
-than the H100 SXM.
+RunPod provided compute credits to test both GPUs. Each ran the same
+fine-tuning script in a fresh container and processed the same 1,000
+preference pairs in the same order.
 
 | Updates 2–50 | H100 SXM | B300 |
 |---|---:|---:|
@@ -26,8 +27,9 @@ than the H100 SXM.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The table excludes the first optimizer update to reduce the effect of
-initialization and compilation.
+Over updates 2–50, the B300 delivered **2.52× the throughput at 16% lower estimated GPU cost per token**
+than the H100 SXM. The table excludes the first optimizer update to limit
+the effect of initialization and compilation.
 
 The B300 also completed a training step on an 8,516-token sequence.
 The H100 ran out of memory on the same example.
@@ -39,7 +41,7 @@ ORPO loss fell from 2.597 to 1.284. Preference accuracy stayed at 66%.
 [Read the benchmark](_perf/qwen-orpo-benchmark/) · [Train on 1,000 pairs](_perf/qwen-orpo-benchmark/examples/)
 
 To run the example, [deploy a Pod](https://console.runpod.io/deploy?template=vm936006d3)
-with **180 GB of container disk**. RunPod provided compute credits for this project.
+with **180 GB of container disk**.
 
 [Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026).
 If you sign up through this referral link, I earn a commission on your usage.

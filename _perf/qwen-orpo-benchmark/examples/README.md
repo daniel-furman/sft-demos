@@ -1,16 +1,18 @@
 # Fine-tune Qwen4 on one RunPod GPU
 
-Train a LoRA adapter for [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
-on 1,000 preference pairs. The script detects your GPU and applies the
-settings below. It saves the adapter locally without requiring a Hugging Face
-or Weights & Biases login.
+Fine-tune [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
+on 1,000 preference pairs using a single H100 SXM or B300. The same script
+runs on either GPU. It picks the training settings automatically and saves
+a LoRA adapter locally.
+
+You’ll need **180 GB of container disk**. No Hugging Face or Weights & Biases
+credentials are required.
 
 ## Run the example
 
 [Deploy a PyTorch Pod](https://console.runpod.io/deploy?template=vm936006d3)
-with **one H100 SXM or B300** and a driver that supports CUDA 13.2.
-Set the **container disk to 180 GB**. The first run downloads about 60 GB
-of weights, which won’t fit on the default 50 GB disk.
+with a driver that supports CUDA 13.2. Increase the default 50 GB disk
+before deploying. The first run downloads about 60 GB of weights.
 
 Open a terminal on the Pod. If you already have [train.py](train.py) and
 [requirements.txt](requirements.txt), go to their directory. Otherwise,
@@ -65,9 +67,8 @@ than the H100 SXM.
 | Tokens/s | 988 | 2,487 |
 | Est. GPU cost | $0.86 | $0.72 |
 
-The first optimizer update can include initialization and compilation.
-The table excludes that update. Estimates cover training time only and
-exclude Pod setup, export and storage.
+The table excludes the first optimizer update because it can include
+initialization and compilation. Estimates exclude Pod setup, export and storage.
 
 ## What does the script train?
 
