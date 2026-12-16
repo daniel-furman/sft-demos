@@ -9,7 +9,7 @@ throughput at 16% lower estimated GPU cost per token** than the H100 SXM.
 [Deploy on RunPod](https://console.runpod.io/deploy?template=vm936006d3) with
 **180 GB of container disk** · [Run the tuned 1,000-pair example](examples/)
 
-RunPod provided the compute credits. [Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: Daniel Furman earns a commission on referred customers’ usage).
+RunPod provided the compute credits. [Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: I earn a commission on referred customers’ usage).
 
 The benchmark fine-tuned [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
 on 1,000 preference pairs with Odds Ratio Preference Optimization (ORPO).
