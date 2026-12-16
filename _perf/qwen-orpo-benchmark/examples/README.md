@@ -8,6 +8,8 @@ on 1,000 preference pairs. Each prompt and answer together fit within
 settings below and saves the adapter locally. You can run it without
 Hugging Face or Weights & Biases credentials.
 
+RunPod provided the compute credits. [Rent a B300 or H100 on RunPod](https://get.runpod.io/daniel-b300-dec2026) (referral link: I earn a commission on referred customers’ usage).
+
 ## Run the example
 
 [Deploy a PyTorch Pod](https://console.runpod.io/deploy?template=vm936006d3)
